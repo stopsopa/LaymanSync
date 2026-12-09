@@ -32,7 +32,7 @@ cat <<EEE
   launch the app for manual testing:
     xx "app dev"   # hot reload (vite + electron), use this one day to day
     xx "app run"   # full production build, then electron against it
-    both install deps and download rclone on first use
+    run first (once): xx install   # node modules + electron binary + rclone binary
     NOTE: changes in electron/src/main or electron/src/preload need restart of "app dev"
 
   dev server (xx "dev server"):
@@ -127,16 +127,46 @@ open "\${FILE}"
       confirm: false,
     },
 
+    [`install`]: {
+      command: `
+set -e
+
+# 1. node dependencies
+/bin/bash electron/install.sh
+
+# 2. electron binary - package managers can skip electron's postinstall script
+#    (pnpm does unless approved), then "electron" fails with
+#    "Electron failed to install correctly"
+if [ ! -f "electron/node_modules/electron/path.txt" ]; then
+  echo "electron binary is missing - downloading"
+  (cd electron && node node_modules/electron/install.js)
+fi
+
+# 3. rclone binary for this OS and architecture
+if [ ! -d "electron/bin" ]; then
+  /bin/bash electron/download-bins.sh
+fi
+
+cat <<EEE
+
+  ✅ dependencies ready
+    electron: \$(cd electron && npx electron --version)
+    rclone:   \$(find electron/bin -type f)
+
+  now: xx "app dev"
+
+EEE
+`,
+      description: `install all dependencies: node modules, electron binary, rclone binary`,
+      confirm: false,
+    },
     [`app dev`]: {
       command: `
 set -e
 
-if [ ! -d "electron/node_modules" ]; then
-  /bin/bash electron/install.sh
-fi
-
-if [ ! -d "electron/bin" ]; then
-  /bin/bash electron/download-bins.sh
+if [ ! -f "electron/node_modules/electron/path.txt" ] || [ ! -d "electron/bin" ]; then
+  echo "dependencies are missing or incomplete, run first: xx install"
+  exit 1
 fi
 
 cat <<EEE
@@ -155,12 +185,9 @@ EEE
       command: `
 set -e
 
-if [ ! -d "electron/node_modules" ]; then
-  /bin/bash electron/install.sh
-fi
-
-if [ ! -d "electron/bin" ]; then
-  /bin/bash electron/download-bins.sh
+if [ ! -f "electron/node_modules/electron/path.txt" ] || [ ! -d "electron/bin" ]; then
+  echo "dependencies are missing or incomplete, run first: xx install"
+  exit 1
 fi
 
 cat <<EEE
