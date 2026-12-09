@@ -49,7 +49,7 @@ Solved items are moved, with their full text, to [SUGGESTED_CHAGES_DOME.md](SUGG
 | 21  | "Show in Finder" reveals the parent folder; label is macOS-only                         | main / renderer | low      | open   |
 | 22  | rclone version is read through a shell string; `bins.ts` is dead code                   | main            | low      | open   |
 | 23  | WebMCompressor leftovers are still in the repo and in the shipped app                   | cleanup         | medium   | open   |
-| 24  | Types are duplicated and `any` is used across the IPC boundary; lint fails, not in CI   | code quality    | low      | open   |
+| 24  | Types are duplicated and `any` is used across the IPC boundary; lint fails, not in CI   | code quality    | low      | solved |
 | 25  | Electron code is compiled three times into the same output folder                       | build           | low      | open   |
 | 26  | `version.json` is tracked in git but rewritten by every build                           | build           | low      | open   |
 | 27  | `timeHumanReadable` can print `60.0s`                                                   | tools           | low      | open   |
@@ -367,6 +367,8 @@ fi
 ---
 
 ## 12. Renderer type-check fails with current dependencies; two lockfiles disagree — status: `open`
+
+> **Partly addressed while solving #24:** the `@ts-ignore` on the `<input>` in `DirectorySelector.tsx` was replaced with a spread of the two non-standard attributes, which compiles with both the older and the newer `@types/react`. The type-check error described below no longer occurs. The two lockfiles and `pnpm-workspace.yaml` are still open.
 
 **Severity:** medium · **Where:** `electron/src/renderer/components/DirectorySelector.tsx:87-89`, `electron/package-lock.json`, `electron/pnpm-lock.yaml`, `electron/pnpm-workspace.yaml`
 
@@ -731,32 +733,6 @@ Delete the unused files and dependencies, remove `setup.json` and the ace script
 5. Move the icon source image out of `electron/` (e.g. `assets/`) or delete it.
 6. Afterwards run `npm run build` and `npx eslint .`; `noUnusedLocals` and the bundler report anything that was still referenced.
 7. Optional rename **(touches tools)**: `driveCompression` → `runRclone`. Purely cosmetic, do it together with other `tools` changes or not at all.
-
----
-
-## 24. Types are duplicated and `any` is used across the IPC boundary; lint fails, not in CI — status: `open`
-
-**Severity:** low · **Where:** `electron/src/preload/preload.ts:44-58`, `electron/src/renderer/vite-env.d.ts`, `electron/src/renderer/App.tsx:11-16`, `electron/src/renderer/components/SyncProgress.tsx:4-9`, `electron/eslint.config.js`
-
-**What is wrong**
-
-- `window.electronAPI` is declared twice by hand (`preload.ts` and `vite-env.d.ts`); the two copies must be kept in sync manually.
-- `ProgressData` is declared three times (`tools/driveCompression.ts`, `App.tsx`, `SyncProgress.tsx`).
-- IPC payloads are `any` in the preload and in main, so a renamed field compiles and fails at runtime.
-- `npx eslint .` currently reports **22 errors** (mostly `no-explicit-any`, two `ban-ts-comment`, two unused variables). Lint is not part of `pipeline.yml`, so it drifts.
-- `eslint.config.js` ignores only `dist` (so `dist-electron` output is linted when present) and applies browser globals to main-process and tool files.
-
-**Fix**
-
-One shared types module for the IPC contract, typed listeners, fix the lint errors, and run lint in CI.
-
-**Detailed fix**
-
-- Create `electron/src/shared/ipc.ts` with `ProgressData`, `SyncStartOptions`, `SyncEndResult`, `ElectronAPI` and the channel names as constants. Import it with `import type` from main, preload and renderer (type-only imports are erased, so the preload's CommonJS build is not affected). Add `src/shared` to the `include` lists of the tsconfigs.
-- `vite-env.d.ts`: `declare global { interface Window { electronAPI: ElectronAPI } }`; remove the copy from `preload.ts`.
-- Replace `catch (error: any)` with `catch (error)` + `error instanceof Error ? error.message : String(error)`.
-- `eslint.config.js`: `globalIgnores(['dist', 'dist-electron', 'release', 'coverage'])`; a second config block for `src/main`, `src/preload`, `src/tools` with `globals.node`.
-- Add `npm run lint` to the `test-and-build` job after the tests.
 
 ---
 

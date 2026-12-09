@@ -8,12 +8,7 @@ import LogViewer from './components/LogViewer';
 import Footer from './components/Footer';
 import StatusModal from './components/StatusModal';
 
-interface ProgressData {
-  progressPercentHuman: string;
-  totalTimePassedHuman: string;
-  estimatedTotalTimeHuman: string;
-  estimatedRemainingTimeHuman: string;
-}
+import type { ProgressData } from '../shared/ipc';
 
 function App() {
   const [sourceDir, setSourceDir] = useState<string | null>(null);
@@ -29,15 +24,15 @@ function App() {
 
   // Set up IPC event listeners
   useEffect(() => {
-    const unsubProgress = window.electronAPI.onSyncProgress((data: ProgressData) => {
+    const unsubProgress = window.electronAPI.onSyncProgress((data) => {
       setProgress(data);
     });
 
-    const unsubLog = window.electronAPI.onSyncLog((line: string) => {
+    const unsubLog = window.electronAPI.onSyncLog((line) => {
       setLogs(prev => [...prev, line]);
     });
 
-    const unsubEnd = window.electronAPI.onSyncEnd((result: { error: string | null; duration: string }) => {
+    const unsubEnd = window.electronAPI.onSyncEnd((result) => {
       setCompletionDuration(result.duration);
       if (result.error) {
         setCompletionStatus('error');

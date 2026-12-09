@@ -4,6 +4,7 @@ import { fileURLToPath } from "url";
 import { exec } from "child_process";
 import { promisify } from "util";
 import { determineBinaryAbsolutePath } from "../tools/determineBinaryAbsolutePath.js";
+import type { ProgressData, SyncEndResult, SyncStartOptions } from "../shared/ipc.js";
 
 const execAsync = promisify(exec);
 const __filename = fileURLToPath(import.meta.url);
@@ -91,7 +92,7 @@ ipcMain.handle("app:getRcloneVersion", async () => {
     // Parse version from output like "rclone v1.65.0"
     const match = stdout.match(/rclone v([\d.]+)/);
     return match ? match[1] : "unknown";
-  } catch (error: any) {
+  } catch (error) {
     console.error("Failed to get rclone version:", error);
     return "not found";
   }
@@ -103,15 +104,20 @@ ipcMain.on("app:openExternal", (_event, url: string) => {
 });
 
 // Start sync/copy operation
-ipcMain.on("sync:start", async (event, options: { sourceDir: string; destinationDir: string; deleteMode: boolean }) => {
+ipcMain.on("sync:start", async (event, options: SyncStartOptions) => {
   const accumulatedLogs: string[] = [];
+
+  // typed senders: payloads have to match the contract in src/shared/ipc.ts
+  const sendProgress = (data: ProgressData) => event.sender.send("sync:progress", data);
+  const sendLog = (line: string) => event.sender.send("sync:log", line);
+  const sendEnd = (result: SyncEndResult) => event.sender.send("sync:end", result);
 
   try {
     const { default: driveCompression } = await import("../tools/driveCompression.js");
 
     // Throttle progress updates to prevent UI freezing
     let lastProgressSent = 0;
-    let lastProgressData: any = null;
+    let lastProgressData: ProgressData | null = null;
     const THROTTLE_MS = 300;
 
     // Wrap driveCompression in a promise that rejects on failure
@@ -127,39 +133,44 @@ ipcMain.on("sync:start", async (event, options: { sourceDir: string; destination
 
           // Only send if enough time has passed since last update
           if (now - lastProgressSent >= THROTTLE_MS) {
-            event.sender.send("sync:progress", data);
+            sendProgress(data);
             lastProgressSent = now;
           }
         },
         log: (line) => {
           accumulatedLogs.push(line);
-          event.sender.send("sync:log", line);
+          sendLog(line);
         },
         end: (error, duration) => {
           // Send final progress update if there's one pending
           if (lastProgressData && Date.now() - lastProgressSent >= THROTTLE_MS) {
-            event.sender.send("sync:progress", lastProgressData);
+            sendProgress(lastProgressData);
           }
 
           if (error) {
             reject({ error, duration });
           } else {
-            event.sender.send("sync:end", { error: null, duration });
+            sendEnd({ error: null, duration });
             resolve();
           }
         },
       }).catch(reject); // errors thrown before rclone is spawned (missing source, missing binary) must reach the catch block
     });
-  } catch (err: any) {
+  } catch (err) {
     let errorMessage = "";
     let duration = "0s";
 
-    // Handle the custom error object from our Promise rejection
+    // Handle the custom error object from our Promise rejection: { error, duration }
     if (err && typeof err === "object" && "error" in err) {
-      errorMessage = err.error;
-      duration = err.duration;
+      const rejected = err as { error: unknown; duration?: unknown };
+      errorMessage = String(rejected.error);
+      if (typeof rejected.duration === "string") {
+        duration = rejected.duration;
+      }
+    } else if (err instanceof Error) {
+      errorMessage = err.message;
     } else {
-      errorMessage = err.message || String(err);
+      errorMessage = String(err);
     }
 
     // Translation for Rclone exit code 7 (Fatal Error)
@@ -195,7 +206,7 @@ ipcMain.on("sync:start", async (event, options: { sourceDir: string; destination
     }
 
     console.error("Sync operation failed:", errorMessage);
-    event.sender.send("sync:end", {
+    sendEnd({
       error: errorMessage,
       duration: duration,
     });

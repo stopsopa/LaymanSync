@@ -84,9 +84,10 @@ const DirectorySelector: React.FC<DirectorySelectorProps> = ({
       <input
         type="file"
         id={`file-input-${label}`}
-        // @ts-ignore - webkitdirectory is not in TypeScript types but works
-        webkitdirectory="true"
-        directory="true"
+        // non-standard attributes which turn the input into a directory picker.
+        // Spread as plain object, because depending on the version of @types/react
+        // they are (or are not) part of the input props - this compiles in both cases
+        {...({ webkitdirectory: "true", directory: "true" } as object)}
         onChange={handleFileSelect}
         disabled={disabled}
         style={{ display: 'none' }}

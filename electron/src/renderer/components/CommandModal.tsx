@@ -8,7 +8,7 @@ interface CommandModalProps {
 
 const CommandModal: React.FC<CommandModalProps> = ({ command, onClose }) => {
   const [copied, setCopied] = useState(false);
-  const editorRef = useRef<any>(null);
+  const editorRef = useRef<HTMLElement & { value: string }>(null);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(command);
@@ -19,6 +19,7 @@ const CommandModal: React.FC<CommandModalProps> = ({ command, onClose }) => {
   useEffect(() => {
     if (editorRef.current) {
       const setVal = () => {
+        if (!editorRef.current) return;
         editorRef.current.value = command;
         editorRef.current.setAttribute('value', command);
       };
@@ -41,7 +42,7 @@ const CommandModal: React.FC<CommandModalProps> = ({ command, onClose }) => {
             You can run this command manually in your terminal. It includes absolute paths to the bundled binaries and files.
           </p>
           <div className="command-editor-wrapper">
-            {/* @ts-ignore */}
+            {/* @ts-expect-error - <ace-editor> is a web component unknown to JSX types */}
             <ace-editor 
               ref={editorRef}
               lang="sh" 

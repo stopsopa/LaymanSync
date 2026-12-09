@@ -1,12 +1,7 @@
 import React from 'react';
 import './SyncProgress.css';
 
-interface ProgressData {
-  progressPercentHuman: string;
-  totalTimePassedHuman: string;
-  estimatedTotalTimeHuman: string;
-  estimatedRemainingTimeHuman: string;
-}
+import type { ProgressData } from '../../shared/ipc';
 
 interface SyncProgressProps {
   isProcessing: boolean;

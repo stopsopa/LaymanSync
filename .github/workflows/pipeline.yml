@@ -133,6 +133,15 @@ jobs:
           Tests completed successfully!
           EOF
 
+      - name: 🧹 Lint
+        run: |
+          cd electron
+          npm run lint
+          cat <<EOF >> $GITHUB_STEP_SUMMARY
+          ### 🧹 Lint
+          eslint passed.
+          EOF
+
       - name: "📦 Step 1: Build Application Code"
         run: |
           cd electron

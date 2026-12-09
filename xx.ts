@@ -133,6 +133,60 @@ EEE
       description: `test`,
       confirm: false,
     },
+    [`type`]: {
+      command: `
+# typescript type checking of everything that can be checked, nothing is emitted (--noEmit)
+# every group is checked even if previous one failed, exit code 1 if any of them failed
+
+# NODE_OPTIONS from the shell (e.g. --inspect) would attach debugger to every tsc run
+export NODE_OPTIONS=""
+
+TSC="electron/node_modules/.bin/tsc"
+
+if [ ! -f "\${TSC}" ]; then
+  echo "\${TSC} not found, run first: xx install"
+  exit 1
+fi
+
+FAILED=""
+
+function check {
+  local NAME="\${1}"
+  shift
+  printf '\n${BOLD}type check: %s${RESET}\n' "\${NAME}"
+  if "\${@}"; then
+    printf '${GREEN}  ok${RESET}\n'
+  else
+    printf '${RED}  FAILED${RESET}\n'
+    FAILED="\${FAILED}\n  - \${NAME}"
+  fi
+}
+
+# 1-4: projects defined by tsconfig files in electron/
+check "renderer (electron/tsconfig.app.json)" "\${TSC}" -p electron/tsconfig.app.json --noEmit
+
+check "vite config (electron/tsconfig.node.json)" "\${TSC}" -p electron/tsconfig.node.json --noEmit
+
+check "main process + tools + shared (electron/tsconfig.main.json)" "\${TSC}" -p electron/tsconfig.main.json --noEmit
+
+check "preload + shared (electron/tsconfig.preload.json)" "\${TSC}" -p electron/tsconfig.preload.json --noEmit
+
+# 5: files of electron/src/tools excluded from tsconfigs above: *.test.ts, *.run.ts, cli.ts
+check "tools: tests, *.run.ts, cli.ts (no tsconfig)" "\${TSC}" --noEmit --target ESNext --module NodeNext --moduleResolution NodeNext --strict --skipLibCheck --typeRoots electron/node_modules/@types --types node electron/src/tools/*.ts
+
+# 6: typescript outside of electron/ - executed directly by node (ts.sh), not covered by any tsconfig
+check "root: xx.ts, stream.ts, .github/generate_download_helper/*.ts (no tsconfig)" "\${TSC}" --noEmit --target ESNext --module ESNext --moduleResolution bundler --strict --skipLibCheck --allowImportingTsExtensions --typeRoots electron/node_modules/@types --types node xx.ts stream.ts .github/generate_download_helper/*.ts
+
+if [ -n "\${FAILED}" ]; then
+  printf '\n${RED}type check failed for:${RESET}'
+  printf "\${FAILED}\n\n"
+  exit 1
+fi
+
+printf '\n${GREEN}all type checks passed${RESET}\n\n'
+`,
+      description: `typescript type checking of everything: renderer, main, preload, tools (with tests), root *.ts`,
+    },
     [`coverage`]: {
       command: `   
 FILE="coverage/index.html"

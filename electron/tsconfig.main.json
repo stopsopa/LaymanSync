@@ -5,6 +5,6 @@
     "moduleResolution": "NodeNext",
     "outDir": "./dist-electron"
   },
-  "include": ["src/main/**/*", "src/tools/**/*"],
+  "include": ["src/main/**/*", "src/tools/**/*", "src/shared/**/*"],
   "exclude": ["src/tools/**/*.test.ts", "src/tools/**/*.run.ts", "src/tools/cli.ts"]
 }

@@ -6,5 +6,5 @@
     "target": "ES2019",
     "outDir": "./dist-electron"
   },
-  "include": ["src/preload/**/*"]
+  "include": ["src/preload/**/*", "src/shared/**/*"]
 }

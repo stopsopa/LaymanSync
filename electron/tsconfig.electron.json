@@ -10,6 +10,6 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/main/**/*", "src/preload/**/*", "src/tools/**/*"],
+  "include": ["src/main/**/*", "src/preload/**/*", "src/tools/**/*", "src/shared/**/*"],
   "exclude": ["src/tools/**/*.test.ts", "src/tools/**/*.run.ts", "src/tools/cli.ts"]
 }

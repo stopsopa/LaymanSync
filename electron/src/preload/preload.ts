@@ -1,58 +1,44 @@
-import { contextBridge, ipcRenderer, webUtils } from "electron";
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
+import type { ElectronAPI, ProgressData, SyncEndResult } from "../shared/ipc.js";
 
 // Expose protected methods that allow the renderer process to use
 // the ipcRenderer without exposing the entire object
-contextBridge.exposeInMainWorld("electronAPI", {
+const electronAPI: ElectronAPI = {
   // Tool to get file path from File object (standard in modern Electron)
-  getPathForFile: (file: File) => webUtils.getPathForFile(file),
+  getPathForFile: (file) => webUtils.getPathForFile(file),
 
   // Reveal directory in Finder/Explorer
-  revealDirectory: (dirPath: string) => ipcRenderer.send("directory:reveal", dirPath),
+  revealDirectory: (dirPath) => ipcRenderer.send("directory:reveal", dirPath),
 
   // Get rclone version
   getRcloneVersion: () => ipcRenderer.invoke("app:getRcloneVersion"),
 
   // Open URL in system browser
-  openExternal: (url: string) => ipcRenderer.send("app:openExternal", url),
+  openExternal: (url) => ipcRenderer.send("app:openExternal", url),
 
   // Start sync/copy operation
-  startSync: (options: { sourceDir: string; destinationDir: string; deleteMode: boolean }) =>
-    ipcRenderer.send("sync:start", options),
+  startSync: (options) => ipcRenderer.send("sync:start", options),
 
   // Listen for sync progress events
-  onSyncProgress: (callback: (data: any) => void) => {
-    const listener = (_event: any, data: any) => callback(data);
+  onSyncProgress: (callback) => {
+    const listener = (_event: IpcRendererEvent, data: ProgressData) => callback(data);
     ipcRenderer.on("sync:progress", listener);
     return () => ipcRenderer.removeListener("sync:progress", listener);
   },
 
   // Listen for sync log events
-  onSyncLog: (callback: (line: string) => void) => {
-    const listener = (_event: any, line: string) => callback(line);
+  onSyncLog: (callback) => {
+    const listener = (_event: IpcRendererEvent, line: string) => callback(line);
     ipcRenderer.on("sync:log", listener);
     return () => ipcRenderer.removeListener("sync:log", listener);
   },
 
   // Listen for sync end events
-  onSyncEnd: (callback: (result: { error: string | null; duration: string }) => void) => {
-    const listener = (_event: any, result: any) => callback(result);
+  onSyncEnd: (callback) => {
+    const listener = (_event: IpcRendererEvent, result: SyncEndResult) => callback(result);
     ipcRenderer.on("sync:end", listener);
     return () => ipcRenderer.removeListener("sync:end", listener);
   },
-});
+};
 
-// Type definition for window.electronAPI
-declare global {
-  interface Window {
-    electronAPI: {
-      getPathForFile: (file: File) => string;
-      revealDirectory: (dirPath: string) => void;
-      getRcloneVersion: () => Promise<string>;
-      openExternal: (url: string) => void;
-      startSync: (options: { sourceDir: string; destinationDir: string; deleteMode: boolean }) => void;
-      onSyncProgress: (callback: (data: any) => void) => () => void;
-      onSyncLog: (callback: (line: string) => void) => () => void;
-      onSyncEnd: (callback: (result: { error: string | null; duration: string }) => void) => () => void;
-    };
-  }
-}
+contextBridge.exposeInMainWorld("electronAPI", electronAPI);
