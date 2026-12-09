@@ -84,7 +84,7 @@ cat <<EEE
   launch the app for manual testing:
     xx "app dev"   # hot reload (vite + electron), use this one day to day
     xx "app run"   # full production build, then electron against it
-    run first (once): xx install   # node modules + electron binary + rclone binary
+    run first (once): xx install   # node modules + electron binary + rclone binary + global c8
     NOTE: changes in electron/src/main or electron/src/preload need restart of "app dev"
 
   dev server (xx "dev server"):
@@ -106,18 +106,6 @@ EEE
       `,
       description: "Status of all things",
       source: false,
-      confirm: false,
-    },
-    [`npm`]: {
-      command: `
-cat <<EEE
-
-npm install -g c8 
-
-EEE
-
-`,
-      description: `npm`,
       confirm: false,
     },
     [`ts`]: {
@@ -199,17 +187,24 @@ if [ ! -d "electron/bin" ]; then
   /bin/bash electron/download-bins.sh
 fi
 
+# 4. c8 globally - coverage tool used by: /bin/bash ts.sh --test
+if ! command -v c8 > /dev/null 2>&1; then
+  echo "c8 is missing - npm install -g c8"
+  npm install -g c8
+fi
+
 cat <<EEE
 
   ✅ dependencies ready
     electron: \$(cd electron && npx electron --version)
     rclone:   \$(find electron/bin -type f)
+    c8:       \$(c8 --version)
 
   now: xx "app dev"
 
 EEE
 `,
-      description: `install all dependencies: node modules, electron binary, rclone binary`,
+      description: `install all dependencies: node modules, electron binary, rclone binary, global c8`,
       confirm: false,
     },
     [`app dev`]: {
