@@ -19,6 +19,9 @@ const electronAPI: ElectronAPI = {
   // Start sync/copy operation
   startSync: (options) => ipcRenderer.send("sync:start", options),
 
+  // Stop running sync/copy operation
+  cancelSync: () => ipcRenderer.send("sync:cancel"),
+
   // Listen for sync progress events
   onSyncProgress: (callback) => {
     const listener = (_event: IpcRendererEvent, data: ProgressData) => callback(data);

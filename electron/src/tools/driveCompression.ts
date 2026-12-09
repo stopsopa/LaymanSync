@@ -14,6 +14,11 @@ export type DriveCompressionOptions = {
   sourceDir: string;
   destinationDir: string;
   delete?: boolean;
+  /**
+   * Optional. Aborting the signal kills the rclone process (SIGTERM).
+   * end() is then called with an error, like for any other failure.
+   */
+  signal?: AbortSignal;
   progressEvent?: (data: ProgressData) => void;
   log?: (line: string) => void;
   end: (error: string | null, duration: string) => void;
@@ -23,7 +28,7 @@ export type DriveCompressionOptions = {
  * Executes a single rclone command and tracks its progress.
  */
 export default async function driveCompression(options: DriveCompressionOptions) {
-  const { sourceDir, destinationDir, progressEvent, log, end } = options;
+  const { sourceDir, destinationDir, progressEvent, log, end, signal } = options;
 
   const mainExec = determineBinaryAbsolutePath();
 
@@ -44,7 +49,7 @@ export default async function driveCompression(options: DriveCompressionOptions)
      */
     let lastPercent = "";
 
-    const child = spawn(mainExec, args);
+    const child = spawn(mainExec, args, { signal });
 
     let stdoutRemainder = "";
     let stderrRemainder = "";

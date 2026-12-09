@@ -21,6 +21,8 @@ function App() {
   const [completionMessage, setCompletionMessage] = useState<string | null>(null);
   const [completionDuration, setCompletionDuration] = useState<string | null>(null);
   const [showStatusModal, setShowStatusModal] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [wasCancelled, setWasCancelled] = useState(false);
 
   // Set up IPC event listeners
   useEffect(() => {
@@ -34,6 +36,8 @@ function App() {
 
     const unsubEnd = window.electronAPI.onSyncEnd((result) => {
       setCompletionDuration(result.duration);
+      setWasCancelled(result.cancelled === true);
+      setIsCancelling(false);
       if (result.error) {
         setCompletionStatus('error');
         setCompletionMessage(result.error);
@@ -59,6 +63,8 @@ function App() {
     setCompletionMessage(null);
     setCompletionDuration(null);
     setShowStatusModal(false);
+    setIsCancelling(false);
+    setWasCancelled(false);
   };
 
   const handleSourceDrop = (path: string) => {
@@ -94,6 +100,12 @@ function App() {
       destinationDir,
       deleteMode,
     });
+  };
+
+  const handleCancel = () => {
+    if (!isProcessing || isCancelling) return;
+    setIsCancelling(true);
+    window.electronAPI.cancelSync();
   };
 
   const canStart = !isProcessing && sourceDir !== null && destinationDir !== null;
@@ -139,6 +151,8 @@ function App() {
           deleteMode={deleteMode}
           progress={progress}
           onStart={handleStart}
+          onCancel={handleCancel}
+          isCancelling={isCancelling}
           canStart={canStart}
           completionStatus={completionStatus}
           completionDuration={completionDuration}
@@ -155,7 +169,7 @@ function App() {
       {showStatusModal && completionStatus && completionMessage && (
         <StatusModal
           type={completionStatus}
-          title={completionStatus === 'success' ? 'Completed Successfully' : 'Operation Failed'}
+          title={completionStatus === 'success' ? 'Completed Successfully' : wasCancelled ? 'Operation Cancelled' : 'Operation Failed'}
           message={completionMessage}
           duration={completionDuration || undefined}
           onClose={() => setShowStatusModal(false)}

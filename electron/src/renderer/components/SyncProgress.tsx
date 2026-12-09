@@ -8,6 +8,8 @@ interface SyncProgressProps {
   deleteMode: boolean;
   progress: ProgressData | null;
   onStart: () => void;
+  onCancel: () => void;
+  isCancelling: boolean;
   canStart: boolean;
   completionStatus: 'success' | 'error' | null;
   completionDuration: string | null;
@@ -18,6 +20,8 @@ const SyncProgress: React.FC<SyncProgressProps> = ({
   deleteMode,
   progress,
   onStart,
+  onCancel,
+  isCancelling,
   canStart,
   completionStatus,
   completionDuration
@@ -83,6 +87,16 @@ const SyncProgress: React.FC<SyncProgressProps> = ({
                 </div>
               </>
             )}
+          </div>
+          <div className="progress-actions">
+            <div></div>
+            <button
+              className="cancel-button"
+              onClick={onCancel}
+              disabled={isCancelling}
+            >
+              {isCancelling ? 'Stopping...' : 'Cancel'}
+            </button>
           </div>
         </>
       )}

@@ -30,6 +30,8 @@ export type SyncStartOptions = {
 export type SyncEndResult = {
   error: string | null;
   duration: string;
+  // true when the run was stopped by the user (Cancel button or quitting the app), error is set too
+  cancelled?: boolean;
 };
 
 export type Unsubscribe = () => void;
@@ -43,6 +45,8 @@ export type ElectronAPI = {
   getRcloneVersion: () => Promise<string>;
   openExternal: (url: string) => void;
   startSync: (options: SyncStartOptions) => void;
+  // stop the running rclone process, result arrives through onSyncEnd with cancelled: true
+  cancelSync: () => void;
   onSyncProgress: (callback: (data: ProgressData) => void) => Unsubscribe;
   onSyncLog: (callback: (line: string) => void) => Unsubscribe;
   onSyncEnd: (callback: (result: SyncEndResult) => void) => Unsubscribe;

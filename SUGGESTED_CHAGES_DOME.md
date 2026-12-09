@@ -5,6 +5,7 @@ Items from [SUGGESTED_CHANGES.md](SUGGESTED_CHANGES.md) that have been implement
 | #   | Suggestion                                                               | Area | Severity | Status |
 | --- | ------------------------------------------------------------------------ | ---- | -------- | ------ |
 | 1   | UI stuck forever in "processing" when the run fails before rclone starts | main | critical | solved |
+| 2   | rclone keeps running after the app is closed; no way to cancel a run | main / UI | critical | solved |
 | 24  | Types are duplicated and `any` is used across the IPC boundary; lint fails, not in CI | code quality | low | solved |
 
 ---
@@ -59,6 +60,60 @@ The existing `catch (err)` block already handles a plain `Error` (`err.message`)
 
 - `tsc -p tsconfig.main.json --noEmit` passes.
 - Not tested in the running app (no rclone binary in `electron/bin` on this machine). To check manually: pick a source folder, delete or rename it, press Start; the error modal "Source directory does not exist" should appear instead of an endless spinner.
+
+---
+
+## 2. rclone keeps running after the app is closed; no way to cancel a run — status: `solved`
+
+**Severity:** critical · **Where:** `electron/src/main/main.ts:68-70, 106-203`, `electron/src/tools/driveCompression.ts:47`
+
+**What is wrong**
+
+- The child process handle lives only inside `driveCompression()`. Nothing outside can stop it, so the UI has no Cancel button. A user who notices they picked the wrong destination in sync mode can only quit the app.
+- Quitting does not stop rclone either. `window-all-closed` calls `app.quit()`, but a child started with `spawn` is not killed when the parent exits, so rclone continues copying **and deleting** in the background with no UI. (_Not verified at runtime_, but this is standard Node/OS behaviour on macOS and Windows.)
+- After the window is gone, the still-running callbacks call `event.sender.send(...)` on a destroyed `webContents`, which throws "Object has been destroyed" inside the main process.
+
+**Fix**
+
+Keep the running child in the main process, add a `sync:cancel` IPC + Cancel button, kill the child on `before-quit`, and ask for confirmation when the window is closed during a run.
+
+**Detailed fix**
+
+1. Expose the child. Smallest change **(touches tools)**: let `driveCompression` accept an `AbortSignal` and pass it to `spawn(mainExec, args, { signal })`, or return `{ promise, kill }`. Alternative without touching `tools`: copy the ~15 lines of spawn code into `main.ts` and keep using `generateRcloneParams` and the parser from `tools`.
+2. In `main.ts` hold `let currentRun: { abort: AbortController } | null`.
+3. `ipcMain.on("sync:cancel", () => currentRun?.abort.abort())`. On abort report `sync:end` with a clear "Cancelled by user" message, not "exited with code null".
+4. `app.on("before-quit", () => currentRun?.abort.abort())`.
+5. `mainWindow.on("close", e => { if (currentRun) { e.preventDefault(); /* dialog.showMessageBox: "A copy/sync is running. Stop it and quit?" */ } })`.
+6. Replace every `event.sender.send(...)` with a helper: `const send = (ch, data) => { if (!event.sender.isDestroyed()) event.sender.send(ch, data); }`.
+7. Renderer: show a "Cancel" button in `SyncProgress` while `isProcessing`.
+
+Note for the user-facing text: files already copied or deleted before a cancel stay as they are; rclone is safe to re-run afterwards.
+
+**What was done**
+
+- `electron/src/tools/driveCompression.ts` (change in `tools` approved by the user for this item): new optional option `signal?: AbortSignal`, passed to `spawn(mainExec, args, { signal })`. Three lines of code, existing callers are not affected.
+- `electron/src/main/main.ts`:
+  - `currentRun` holds the `AbortController` of the run in progress; `stopCurrentRun()` aborts it, which kills rclone.
+  - New IPC `sync:cancel` calls `stopCurrentRun()`. The run then ends through the normal `sync:end` with `cancelled: true` and a message saying that already processed files stay and the operation can be run again.
+  - `app.on("will-quit")` and `process.on("exit")` call `stopCurrentRun()`, so rclone never outlives the app.
+  - Closing the window (or Cmd+Q) during a run is intercepted: a dialog "The copy/sync is still running" with "Keep running" (default) and "Stop … and quit".
+  - All sends to the renderer go through a helper which checks `event.sender.isDestroyed()`.
+  - A second `sync:start` during a run is refused (see the note in #3).
+- `electron/src/shared/ipc.ts`, `electron/src/preload/preload.ts`: `cancelSync()` added to the API, `cancelled?: boolean` added to `SyncEndResult`.
+- Renderer: "Cancel" button under the progress bar while a run is in progress (`SyncProgress.tsx`, `SyncProgress.css`), it changes to "Stopping..." until the run ends; the result modal is titled "Operation Cancelled" (`App.tsx`).
+
+**Known leftovers (covered by other items)**
+
+- After a cancel the bar is drawn like after a failure: red, at 100% (#16).
+- On abort `driveCompression` calls `end` twice ("The operation was aborted", then "Process exited with code null"). `main.ts` uses only the first one, so nothing is shown twice (#19).
+
+**Verification**
+
+- Tested the kill mechanism against the real bundled rclone: started a copy of `electron/node_modules` through `driveCompression` with a signal, aborted after 2.5 s: `end` was called immediately, the promise resolved, and no rclone process was left running.
+- `xx type` (all six groups), `eslint`, and the unit tests (22/22) pass.
+- Not tested in the running app: the Cancel button, the dialog on closing the window, and quitting during a run. To check with `xx "app dev"`: start a copy of a big folder, press Cancel (expect "Operation Cancelled", no `rclone` in Activity Monitor); start again and close the window (expect the dialog; "Keep running" continues, "Stop … and quit" quits and leaves no `rclone` process).
+- Not tested on Windows.
+
 
 ---
 

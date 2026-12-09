@@ -172,6 +172,35 @@
   cursor: not-allowed;
 }
 
+/* secondary action (white with gray border) - stops the running operation */
+.cancel-button {
+  padding: 10px 32px;
+  border: 1px solid #aab7b8;
+  border-radius: 4px;
+  background-color: white;
+  color: #16191f;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-transform: uppercase;
+}
+
+.cancel-button:hover:not(:disabled) {
+  background-color: #fafafa;
+  border-color: #d13212;
+  color: #d13212;
+}
+
+.cancel-button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.cancel-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .completion-box {
   padding: 20px;
   border-radius: 6px;

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "path";
 import { fileURLToPath } from "url";
 import { exec } from "child_process";
@@ -16,6 +16,28 @@ app.commandLine.appendSwitch("disable-gpu-sandbox");
 app.commandLine.appendSwitch("disable-setuid-sandbox");
 
 let mainWindow: BrowserWindow | null = null;
+
+/**
+ * The rclone run in progress (only one at a time).
+ * Aborting it kills the rclone process: see "signal" in src/tools/driveCompression.ts
+ */
+type Run = {
+  abort: AbortController;
+  cancelled: boolean;
+  deleteMode: boolean;
+};
+
+let currentRun: Run | null = null;
+
+// set once user agreed to stop the run in the dialog shown on closing the window
+let closeConfirmed = false;
+
+function stopCurrentRun() {
+  if (currentRun && !currentRun.cancelled) {
+    currentRun.cancelled = true;
+    currentRun.abort.abort();
+  }
+}
 
 async function createWindow() {
   const isDev = !!process.env.VITE_DEV_SERVER_URL;
@@ -44,6 +66,45 @@ async function createWindow() {
     }
   }
 
+  // rclone would keep copying/deleting in the background after the window is gone,
+  // so closing the window during a run needs explicit decision
+  mainWindow.on("close", (e) => {
+    const win = mainWindow;
+
+    if (!win || !currentRun || closeConfirmed) {
+      return;
+    }
+
+    e.preventDefault();
+
+    const operation = currentRun.deleteMode ? "sync" : "copy";
+
+    dialog
+      .showMessageBox(win, {
+        type: "warning",
+        buttons: ["Keep running", `Stop ${operation} and quit`],
+        defaultId: 0,
+        cancelId: 0,
+        message: `The ${operation} is still running`,
+        detail: `Quitting will stop it now. Files already processed stay as they are, you can run the same ${operation} again later to finish it.`,
+      })
+      .then(({ response }) => {
+        if (response !== 1) {
+          return;
+        }
+        closeConfirmed = true;
+        stopCurrentRun();
+        if (!win.isDestroyed()) {
+          win.close();
+        }
+      });
+  });
+
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+    closeConfirmed = false;
+  });
+
   // Load Vite dev server in development or built files in production
   if (isDev) {
     console.log(`[Main] Loading Dev URL: ${process.env.VITE_DEV_SERVER_URL}`);
@@ -69,6 +130,10 @@ app.whenReady().then(createWindow);
 app.on("window-all-closed", () => {
   app.quit();
 });
+
+// Never leave rclone running without the app: child process is not killed automatically when parent exits
+app.on("will-quit", stopCurrentRun);
+process.on("exit", stopCurrentRun);
 
 app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) {
@@ -108,9 +173,32 @@ ipcMain.on("sync:start", async (event, options: SyncStartOptions) => {
   const accumulatedLogs: string[] = [];
 
   // typed senders: payloads have to match the contract in src/shared/ipc.ts
-  const sendProgress = (data: ProgressData) => event.sender.send("sync:progress", data);
-  const sendLog = (line: string) => event.sender.send("sync:log", line);
-  const sendEnd = (result: SyncEndResult) => event.sender.send("sync:end", result);
+  // rclone callbacks can still fire after the window was closed: sending to destroyed webContents throws
+  const send = (channel: string, payload: unknown) => {
+    if (!event.sender.isDestroyed()) {
+      event.sender.send(channel, payload);
+    }
+  };
+  const sendProgress = (data: ProgressData) => send("sync:progress", data);
+  const sendLog = (line: string) => send("sync:log", line);
+  const sendEnd = (result: SyncEndResult) => send("sync:end", result);
+
+  if (currentRun) {
+    // e.g. renderer was reloaded during a run and doesn't know about it
+    sendEnd({
+      error: "Another copy/sync operation is still running. Wait until it finishes, or quit the app to stop it.",
+      duration: "0s",
+    });
+    return;
+  }
+
+  const run: Run = {
+    abort: new AbortController(),
+    cancelled: false,
+    deleteMode: options.deleteMode,
+  };
+
+  currentRun = run;
 
   try {
     const { default: driveCompression } = await import("../tools/driveCompression.js");
@@ -127,6 +215,7 @@ ipcMain.on("sync:start", async (event, options: SyncStartOptions) => {
         sourceDir: options.sourceDir,
         destinationDir: options.destinationDir,
         delete: options.deleteMode,
+        signal: run.abort.signal,
         progressEvent: (data) => {
           const now = Date.now();
           lastProgressData = data;
@@ -173,6 +262,20 @@ ipcMain.on("sync:start", async (event, options: SyncStartOptions) => {
       errorMessage = String(err);
     }
 
+    if (run.cancelled) {
+      const operation = options.deleteMode ? "sync" : "copy";
+
+      console.log(`Sync operation cancelled by user after ${duration}`);
+
+      sendEnd({
+        error: `The ${operation} was stopped before it finished.\n\nFiles already processed stay as they are. Run the same ${operation} again to finish it: only missing or changed files will be transferred.`,
+        duration,
+        cancelled: true,
+      });
+
+      return;
+    }
+
     // Translation for Rclone exit code 7 (Fatal Error)
     if (errorMessage.includes("exited with code 7")) {
       const absSource = path.resolve(options.sourceDir);
@@ -210,5 +313,14 @@ ipcMain.on("sync:start", async (event, options: SyncStartOptions) => {
       error: errorMessage,
       duration: duration,
     });
+  } finally {
+    if (currentRun === run) {
+      currentRun = null;
+    }
   }
+});
+
+// Stop the running sync/copy operation (Cancel button)
+ipcMain.on("sync:cancel", () => {
+  stopCurrentRun();
 });

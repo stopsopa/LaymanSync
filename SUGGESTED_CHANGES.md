@@ -20,77 +20,55 @@ Review of the whole repository with focus on `electron/` (main process, preload,
 
 When a status changes, update it in **both** places: the table below and the header of the item.
 
-Solved items are moved, with their full text, to [SUGGESTED_CHAGES_DOME.md](SUGGESTED_CHAGES_DOME.md); their row stays in the table below.
+Solved items are moved completely (table row and full text) to [SUGGESTED_CHAGES_DOME.md](SUGGESTED_CHAGES_DOME.md). Numbers are never reused, so gaps in the numbering below are solved items.
 
 ## Summary
 
+Rows are in the **recommended order of work**, top first. The `#` is only an id (the detailed sections further down stay in order of id). The reasoning behind the order:
+
+1. **Data safety and "cannot use the app" bugs first** (#3, #5, #4, #6, #8, #7). #3 finishes what #2 started, #5 is broken on Windows, #8 has to come before #7 because the dry-run preview needs the parameter it introduces.
+2. **Make the build trustworthy** (#12, #23, #9, #10, #11). #23 goes before #9 because removing the leftovers (ace script, unused dependencies) removes part of what #9 would otherwise have to secure.
+3. **Reporting of a run** (#29, #19, #18, #15, #13, #14, #16, #20, #17). #29 goes first so the progress parser has tests before #19 and #17 change it; #20 goes before #17 because #17 makes the throttle matter.
+4. **Polish and housekeeping** (#21, #22, #30, #31, #25, #26, #27, #28, #32, #33).
+
 | #   | Suggestion                                                                              | Area            | Severity | Status |
 | --- | --------------------------------------------------------------------------------------- | --------------- | -------- | ------ |
-| 1   | UI stuck forever in "processing" when the run fails before rclone starts                | main            | critical | solved |
-| 2   | rclone keeps running after the app is closed; no way to cancel a run                    | main / UI       | critical | open   |
 | 3   | A second run can be started while one is running (after window reload)                  | main            | high     | open   |
-| 4   | Dropping a folder outside the dropzone navigates the window away from the app           | renderer / main | high     | open   |
 | 5   | Directory picker built on `<input webkitdirectory>` is unreliable (and broken on Windows) | renderer      | high     | open   |
+| 4   | Dropping a folder outside the dropzone navigates the window away from the app           | renderer / main | high     | open   |
 | 6   | Source/destination overlap is detected only after rclone fails, and only for sync       | main / UI       | high     | open   |
-| 7   | Sync (delete) mode starts without confirmation and without a dry-run preview            | UI              | high     | open   |
 | 8   | `DRY_RUN` / `BWLIMIT` environment variables silently change behaviour of the shipped app | tools          | high     | open   |
+| 7   | Sync (delete) mode starts without confirmation and without a dry-run preview            | UI              | high     | open   |
+| 12  | Renderer type-check fails with current dependencies; two lockfiles disagree             | build           | medium   | open   |
+| 23  | WebMCompressor leftovers are still in the repo and in the shipped app                   | cleanup         | medium   | open   |
 | 9   | Electron security hardening is switched off                                             | main            | high     | open   |
 | 10  | `build.dmg.sh` puts the wrong-architecture rclone into one of the DMGs                  | build           | high     | open   |
 | 11  | Downloaded rclone binary is not checksum-verified                                       | build           | high     | open   |
-| 12  | Renderer type-check fails with current dependencies; two lockfiles disagree             | build           | medium   | open   |
+| 29  | The progress parser and the main-process logic have no tests                            | tests           | medium   | open   |
+| 19  | Output decoding can corrupt non-ASCII file names; `end` can be called twice             | tools           | medium   | open   |
+| 18  | Only exit code 7 is explained; other rclone exit codes and signals are raw              | main            | medium   | open   |
+| 15  | Per-second stats lines flood the log and the "Recent Logs" of the error modal           | main            | medium   | open   |
 | 13  | Log pipeline does not scale (one IPC message + full array copy per line, unbounded)     | main / renderer | medium   | open   |
 | 14  | Log viewer forces scroll to bottom, user cannot read earlier lines during a run         | renderer        | medium   | open   |
-| 15  | Per-second stats lines flood the log and the "Recent Logs" of the error modal           | main            | medium   | open   |
 | 16  | Failed run is shown as "100%"; error dismissal does not reset the block as PLAN requires | renderer       | medium   | open   |
-| 17  | Elapsed time freezes between percent changes; ETA is a crude extrapolation              | tools / renderer | medium  | open   |
-| 18  | Only exit code 7 is explained; other rclone exit codes and signals are raw              | main            | medium   | open   |
-| 19  | Output decoding can corrupt non-ASCII file names; `end` can be called twice             | tools           | medium   | open   |
 | 20  | Progress throttle drops the last update instead of flushing it                          | main            | low      | open   |
+| 17  | Elapsed time freezes between percent changes; ETA is a crude extrapolation              | tools / renderer | medium  | open   |
 | 21  | "Show in Finder" reveals the parent folder; label is macOS-only                         | main / renderer | low      | open   |
 | 22  | rclone version is read through a shell string; `bins.ts` is dead code                   | main            | low      | open   |
-| 23  | WebMCompressor leftovers are still in the repo and in the shipped app                   | cleanup         | medium   | open   |
-| 24  | Types are duplicated and `any` is used across the IPC boundary; lint fails, not in CI   | code quality    | low      | solved |
+| 30  | App lifecycle details: single instance, dead `activate` handler, window size, icon path | main            | low      | open   |
+| 31  | Small UX / accessibility gaps in dropzone and modal                                     | renderer        | low      | open   |
 | 25  | Electron code is compiled three times into the same output folder                       | build           | low      | open   |
 | 26  | `version.json` is tracked in git but rewritten by every build                           | build           | low      | open   |
 | 27  | `timeHumanReadable` can print `60.0s`                                                   | tools           | low      | open   |
 | 28  | "contains a colon → remote" heuristic skips validation for every Windows path           | tools           | low      | open   |
-| 29  | The progress parser and the main-process logic have no tests                            | tests           | medium   | open   |
-| 30  | App lifecycle details: single instance, dead `activate` handler, window size, icon path | main            | low      | open   |
-| 31  | Small UX / accessibility gaps in dropzone and modal                                     | renderer        | low      | open   |
 | 32  | Shell scripts continue after failures; stale docs and comments                          | scripts / docs  | low      | open   |
 | 33  | Nice to have: swap button, remembered folders, final transfer summary                   | feature         | low      | open   |
 
 ---
 
-## 2. rclone keeps running after the app is closed; no way to cancel a run — status: `open`
-
-**Severity:** critical · **Where:** `electron/src/main/main.ts:68-70, 106-203`, `electron/src/tools/driveCompression.ts:47`
-
-**What is wrong**
-
-- The child process handle lives only inside `driveCompression()`. Nothing outside can stop it, so the UI has no Cancel button. A user who notices they picked the wrong destination in sync mode can only quit the app.
-- Quitting does not stop rclone either. `window-all-closed` calls `app.quit()`, but a child started with `spawn` is not killed when the parent exits, so rclone continues copying **and deleting** in the background with no UI. (_Not verified at runtime_, but this is standard Node/OS behaviour on macOS and Windows.)
-- After the window is gone, the still-running callbacks call `event.sender.send(...)` on a destroyed `webContents`, which throws "Object has been destroyed" inside the main process.
-
-**Fix**
-
-Keep the running child in the main process, add a `sync:cancel` IPC + Cancel button, kill the child on `before-quit`, and ask for confirmation when the window is closed during a run.
-
-**Detailed fix**
-
-1. Expose the child. Smallest change **(touches tools)**: let `driveCompression` accept an `AbortSignal` and pass it to `spawn(mainExec, args, { signal })`, or return `{ promise, kill }`. Alternative without touching `tools`: copy the ~15 lines of spawn code into `main.ts` and keep using `generateRcloneParams` and the parser from `tools`.
-2. In `main.ts` hold `let currentRun: { abort: AbortController } | null`.
-3. `ipcMain.on("sync:cancel", () => currentRun?.abort.abort())`. On abort report `sync:end` with a clear "Cancelled by user" message, not "exited with code null".
-4. `app.on("before-quit", () => currentRun?.abort.abort())`.
-5. `mainWindow.on("close", e => { if (currentRun) { e.preventDefault(); /* dialog.showMessageBox: "A copy/sync is running. Stop it and quit?" */ } })`.
-6. Replace every `event.sender.send(...)` with a helper: `const send = (ch, data) => { if (!event.sender.isDestroyed()) event.sender.send(ch, data); }`.
-7. Renderer: show a "Cancel" button in `SyncProgress` while `isProcessing`.
-
-Note for the user-facing text: files already copied or deleted before a cancel stay as they are; rclone is safe to re-run afterwards.
-
----
-
 ## 3. A second run can be started while one is running (after window reload) — status: `open`
+
+> **Partly addressed while solving #2:** the main process now owns the run (`currentRun` in `main.ts`) and refuses a second `sync:start` while one is running, answering with an error through `sync:end`. Still open: the renderer does not ask for the current state when it mounts (`sync:getState`), so after a reload the UI looks idle, has no Cancel button for the running operation, and only learns about it when Start is pressed.
 
 **Severity:** high · **Where:** `electron/src/main/main.ts:106`, `electron/src/renderer/App.tsx:22`
 
