@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import type { MainOptionalTypes } from "../../tools/commonTypes";
+import { validateConfig, type ConfigLoad } from "./validateConfig";
 
 class ConfigManager {
   private path: string | null = null;
@@ -18,12 +19,16 @@ class ConfigManager {
       const separator = userDataPath.includes("\\") ? "\\" : "/";
       this.persistentStatePath = userDataPath + separator + "last-config-path.json";
 
-      const savedState = window.electronAPI.readJsonSync(this.persistentStatePath);
-      if (savedState && savedState.lastPath) {
-        // Verify file exists and is readable before restoring
-        const testRead = window.electronAPI.readJsonSync(savedState.lastPath);
-        if (testRead) {
-          this.setPath(savedState.lastPath);
+      const savedState = window.electronAPI.readJsonSync(this.persistentStatePath).data as {
+        lastPath?: unknown;
+      } | null;
+      const lastPath = savedState && typeof savedState === "object" ? savedState.lastPath : null;
+      if (typeof lastPath === "string" && lastPath) {
+        // Restore only a file that still exists and holds a valid config,
+        // otherwise a broken file would break the app on every start
+        const file = window.electronAPI.readJsonSync(lastPath);
+        if (file.exists && this.loadFrom(lastPath).ok) {
+          this.setPath(lastPath);
         }
       }
     } catch (error) {
@@ -49,14 +54,14 @@ class ConfigManager {
 
   /**
    * Set the absolute path to the configuration file.
+   * Passing null forgets the file (also in the persisted "last path" state).
    * @param path Absolute path or null
    */
   setPath(path: string | null): void {
     this.path = path;
     this.notify();
 
-    // Persist path if it's set
-    if (this.persistentStatePath && path) {
+    if (this.persistentStatePath) {
       window.electronAPI.writeJsonSync(this.persistentStatePath, { lastPath: path });
     }
   }
@@ -69,31 +74,64 @@ class ConfigManager {
     return this.path;
   }
 
+  private loadFrom(path: string): ConfigLoad {
+    const file = window.electronAPI.readJsonSync(path);
+    if (file.error) {
+      return { ok: false, reason: `File is not valid JSON: ${file.error}` };
+    }
+    // a missing or empty file is a new, empty config
+    return validateConfig(file.data);
+  }
+
   /**
-   * Read the configuration file from disk synchronously.
-   * Returns null if path is not set or file doesn't exist/is invalid.
+   * Read and validate the configuration file from disk synchronously.
+   * No path set, missing file or empty file -> valid empty config.
+   */
+  load(): ConfigLoad {
+    if (!this.path) return { ok: true, data: [] };
+    try {
+      return this.loadFrom(this.path);
+    } catch (error) {
+      return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /**
+   * Validated configuration data, or null if path is not set or the file is not a valid config.
    */
   get(): MainOptionalTypes[] | null {
-    if (this.path) {
-      return window.electronAPI.readJsonSync(this.path);
-    }
-    return null;
+    if (!this.path) return null;
+    const loaded = this.load();
+    return loaded.ok ? loaded.data : null;
+  }
+
+  /**
+   * Reason why the selected file can't be used as a config, or null when it is fine.
+   */
+  getError(): string | null {
+    const loaded = this.load();
+    return loaded.ok ? null : loaded.reason;
   }
 
   /**
    * Write the configuration data to disk synchronously.
+   * Refuses to write while the file on disk is not a valid config (never overwrite a foreign file).
    * @param data The configuration data to save
    * @returns true if successful, false otherwise
    */
   set(data: MainOptionalTypes[]): boolean {
-    if (this.path) {
-      const success = window.electronAPI.writeJsonSync(this.path, data);
-      if (success) {
-        this.notify();
-      }
-      return success;
+    if (!this.path) return false;
+    if (!this.load().ok) {
+      // let the UI pick up the (possibly new) invalid state
+      this.notify();
+      return false;
     }
-    return false;
+    if (!validateConfig(data).ok) return false;
+    const success = window.electronAPI.writeJsonSync(this.path, data);
+    if (success) {
+      this.notify();
+    }
+    return success;
   }
 }
 
@@ -126,14 +164,18 @@ export function useConfigManager() {
     return configManager.set(data);
   }, []);
 
-  // Memoize data and the path so they don't change unless tick changes
+  // Memoize the path and the loaded file so they don't change unless tick changes
   const path = tick >= 0 ? configManager.getPath() : null;
-  const data = useMemo(() => configManager.get() || [], [tick]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const loaded = useMemo(() => configManager.load(), [tick]);
+  const data = useMemo(() => (loaded.ok ? loaded.data : []), [loaded]);
 
   return {
     path,
     setPath,
     data,
+    /** null when the selected file is a valid config, otherwise a human readable reason */
+    error: loaded.ok ? null : loaded.reason,
     getConfig: useCallback(() => configManager.get(), []),
     setConfig,
   };

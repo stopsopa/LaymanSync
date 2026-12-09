@@ -68,7 +68,7 @@ declare global {
       getRcloneVersion: () => Promise<string>;
       openExternal: (url: string) => void;
       getUserDataPath: () => Promise<string>;
-      readJsonSync: (filePath: string) => any;
+      readJsonSync: (filePath: string) => { exists: boolean; data: unknown; error: string | null };
       writeJsonSync: (filePath: string, data: any) => boolean;
       openDirectory: () => Promise<string | null>;
       openFile: (filters?: Electron.FileFilter[]) => Promise<string | null>;

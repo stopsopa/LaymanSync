@@ -24,5 +24,6 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src/renderer"]
+  "include": ["src/renderer"],
+  "exclude": ["src/renderer/**/*.test.ts"]
 }

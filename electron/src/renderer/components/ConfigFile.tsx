@@ -4,11 +4,12 @@ import "./ConfigFile.css";
 
 interface ConfigFileProps {
   value: string | null;
+  error?: string | null;
   onChange: (value: string | null) => void;
   onNext: () => void;
 }
 
-const ConfigFile: FC<ConfigFileProps> = ({ value, onChange, onNext }) => {
+const ConfigFile: FC<ConfigFileProps> = ({ value, error, onChange, onNext }) => {
   const handleExistingFileChange = (path: string) => {
     if (path.toLowerCase().endsWith(".json")) {
       onChange(path);
@@ -69,11 +70,19 @@ const ConfigFile: FC<ConfigFileProps> = ({ value, onChange, onNext }) => {
             <span className="selected-label">Active Configuration:</span>
             <code className="selected-path">{value}</code>
           </div>
-          <div className="selected-config-actions">
-            <button type="button" className="aws-button aws-button-primary next-step-button" onClick={onNext}>
-              Next Step (Execute)
-            </button>
-          </div>
+          {error ? (
+            <div className="selected-config-error" role="alert">
+              <strong>This file cannot be used as a configuration.</strong>
+              <span>{error}</span>
+              <span>The file was not modified. Select another file or create a new configuration.</span>
+            </div>
+          ) : (
+            <div className="selected-config-actions">
+              <button type="button" className="aws-button aws-button-primary next-step-button" onClick={onNext}>
+                Next Step (Execute)
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -155,17 +155,27 @@ ipcMain.handle("app:getUserDataPath", () => {
 });
 
 // Synchronous JSON file reading
+// Returns { exists, data, error } so the renderer can tell apart "file missing", "empty file"
+// and "file with a syntax error" (the last one must never be treated as an empty config and overwritten).
 ipcMain.on("file:read-json-sync", (event, filePath: string) => {
   try {
-    if (fs.existsSync(filePath)) {
-      const content = fs.readFileSync(filePath, "utf-8");
-      event.returnValue = JSON.parse(content);
-    } else {
-      event.returnValue = null;
+    if (!fs.existsSync(filePath)) {
+      event.returnValue = { exists: false, data: null, error: null };
+      return;
     }
+    const content = fs.readFileSync(filePath, "utf-8");
+    if (content.trim() === "") {
+      event.returnValue = { exists: true, data: null, error: null };
+      return;
+    }
+    event.returnValue = { exists: true, data: JSON.parse(content), error: null };
   } catch (error) {
     console.error("Error reading JSON sync:", error);
-    event.returnValue = null;
+    event.returnValue = {
+      exists: true,
+      data: null,
+      error: error instanceof Error ? error.message : String(error),
+    };
   }
 });
 

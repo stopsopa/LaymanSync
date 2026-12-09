@@ -16,21 +16,20 @@ Process layout: `electron/src/main/main.ts` (window + IPC), `electron/src/preloa
 
 - Items are listed **in the order I recommend addressing them**: data-loss and crash bugs first (small, isolated fixes), then safety of destructive runs, then correctness of progress/logs, then hardening, then cleanup and docs.
 - IDs (`SC-01` ...) are stable. Do not renumber when items are solved.
+- Items that are solved or put aside are moved (table row + full section) to [SUGGESTED_CHANGES_DONE.md](SUGGESTED_CHANGES_DONE.md). Moved so far: SC-01, SC-02.
 - "Frozen dir" means the fix touches `electron/src/tools`, which `PLAN.md` says must not be modified. Those items need your explicit go-ahead.
 - "Verified" column: **run** = reproduced by executing code, **read** = found by reading the code, not executed.
 
-Current baseline, measured during the analysis:
+Current baseline (updated 2026-12-09 after SC-01 and SC-02):
 
-- Unit tests: `/bin/bash ts.sh --test` -> 23 pass, 0 fail.
-- Lint: `cd electron && npx eslint .` -> 49 errors, 2 warnings (not run in CI).
+- Unit tests: `/bin/bash ts.sh --test` -> 32 pass, 0 fail.
+- Lint: `cd electron && npx eslint .` -> 44 errors, 1 warning (not run in CI; was 49 / 2 at analysis time).
 - Local `electron/node_modules` is stale (`clsx` is in `package-lock.json` but not installed) - run `/bin/bash electron/install.sh` before building.
 
 ## Table of contents (recommended order)
 
 | # | ID | Title | Severity | Effort | Verified | Frozen dir | Short description |
 |---|----|-------|----------|--------|----------|------------|-------------------|
-| 1 | [SC-01](#sc-01) | Folder dropped next to a dropzone corrupts the config | Critical | S | run | no | Dropping a folder on a card outside the dropzone deletes the first entry, writes `null` into the config and crashes the UI on every start. |
-| 2 | [SC-02](#sc-02) | Config file content is never validated | Critical | M | read | no | Any `.json` that is not an array of entries crashes the app permanently (path is persisted) and a foreign JSON file can be overwritten. |
 | 3 | [SC-03](#sc-03) | Row results stick to the wrong rows after editing | High | S | read | no | Progress/log/error state is keyed by index; add, remove or reorder after a run shows results on the wrong entry. |
 | 4 | [SC-04](#sc-04) | No pre-flight validation before Start | High | M | read | no | Start is enabled with empty rows, missing folders, identical or overlapping source/target. |
 | 5 | [SC-05](#sc-05) | No confirmation before a destructive (delete) run | High | S | read | no | `rclone sync` jobs start with one click; the only warning is a hover popover. |
@@ -54,96 +53,6 @@ Effort: S = under an hour, M = a few hours.
 ---
 
 ## Detailed descriptions
-
-<a id="sc-01"></a>
-### SC-01 - Folder dropped next to a dropzone corrupts the config
-
-**Severity:** Critical (data loss + permanent crash) | **Where:** `electron/src/renderer/components/RowCRUDComponent.tsx:82-101`, `electron/src/renderer/components/LogicComponent.tsx:49-56`
-
-**Problem.** The whole card is a drop target for row reordering. `handleDragOver` calls `preventDefault()` for every drag, so the card also accepts a folder dragged from Finder. `DropzoneDirectory` stops propagation only when the drop lands exactly on the dropzone. If the user misses it (label, progress bar, gap between rows), the card's `handleDrop` runs:
-
-```ts
-const dragIndex = parseInt(e.dataTransfer.getData("drag-index"), 10); // "" -> NaN
-if (dragIndex !== index) onMove(dragIndex, index);                    // NaN !== index -> true
-```
-
-`handleMoveItem(NaN, index)` then does `data[NaN]` (undefined), `splice(NaN, 1)` (NaN is treated as 0, so the **first entry is removed**) and `splice(index, 0, undefined)`. `JSON.stringify` writes that as `null` into the user's config file. On the next render `item.source` is read from `null`, React unmounts the tree (white window), and because the config path is restored on start, the app is broken on every launch until the JSON is fixed by hand.
-
-Reproduced the array result in Node: `[1,2,3]` -> `[2,null,3]`.
-
-**Fix.**
-
-1. Use a dedicated drag type and ignore everything else, in `RowCRUDComponent.tsx`:
-   ```ts
-   const ROW_DND_TYPE = "application/x-laymansync-row";
-
-   // handleDragStart
-   e.dataTransfer.setData(ROW_DND_TYPE, index.toString());
-
-   // handleDragOver - only claim the drag when it is a row reorder
-   if (isSyncing || !e.dataTransfer.types.includes(ROW_DND_TYPE)) return;
-   e.preventDefault();
-
-   // handleDrop
-   if (isSyncing || !e.dataTransfer.types.includes(ROW_DND_TYPE)) return;
-   e.preventDefault();
-   setIsDraggingOver(false);
-   const dragIndex = Number.parseInt(e.dataTransfer.getData(ROW_DND_TYPE), 10);
-   if (!Number.isInteger(dragIndex) || dragIndex === index) return;
-   onMove(dragIndex, index);
-   ```
-2. Defend the reducer too, in `LogicComponent.tsx` `handleMoveItem`: return early unless both indexes are integers within `0..data.length-1`.
-3. Optional: add a window-level `dragover`/`drop` `preventDefault()` so a file dropped on empty window space cannot navigate the window away from the app.
-
-**Verify.** Drag a folder from Finder onto a card's label and onto the progress bar: nothing changes and the config file is untouched. Drag a row by its handle: reorder still works.
-
----
-
-<a id="sc-02"></a>
-### SC-02 - Config file content is never validated
-
-**Severity:** Critical | **Where:** `electron/src/renderer/tools/ConfigManager.ts:14-32, 76-81, 131`, `electron/src/renderer/components/LogicComponent.tsx:33, 82-96`, `electron/src/renderer/components/ConfigFile.tsx:12-16`
-
-**Problem.** `ConfigManager.get()` returns whatever `JSON.parse` produced. The only check anywhere is the `.json` extension.
-
-- If the file holds an object (`{}`), a string, or an array with a `null`/non-object element, `data.map(...)` / `item.source` throws during render. There is no error boundary, so the window goes blank.
-- `initPersistentState` restores the last path when the file merely parses to something truthy, so the crash repeats on every start.
-- Pick an unrelated array-shaped JSON file by mistake, press "Add New Entry" or edit a field, and `setConfig` **overwrites that file** with the app's format.
-- `handleUpdateItem(index, updates: any)` spreads whatever it gets, so extra keys from a hand-edited file are kept silently (fine) but wrong types (`"delete": "yes"`) are used as-is.
-
-**Fix.**
-
-1. Add a pure validator, e.g. `electron/src/renderer/tools/validateConfig.ts`:
-   ```ts
-   import type { MainOptionalTypes } from "../../tools/commonTypes";
-
-   export type ConfigLoad =
-     | { ok: true; data: MainOptionalTypes[] }
-     | { ok: false; reason: string };
-
-   export function validateConfig(raw: unknown): ConfigLoad {
-     if (raw === null || raw === undefined) return { ok: true, data: [] }; // new / empty file
-     if (!Array.isArray(raw)) return { ok: false, reason: "Config must be a JSON array of entries." };
-     for (const [i, e] of raw.entries()) {
-       if (typeof e !== "object" || e === null || Array.isArray(e))
-         return { ok: false, reason: `Entry ${i + 1} is not an object.` };
-       for (const k of ["source", "target"] as const)
-         if (e[k] !== undefined && typeof e[k] !== "string")
-           return { ok: false, reason: `Entry ${i + 1}: "${k}" must be a string.` };
-       if (e.delete !== undefined && typeof e.delete !== "boolean")
-         return { ok: false, reason: `Entry ${i + 1}: "delete" must be true or false.` };
-     }
-     return { ok: true, data: raw as MainOptionalTypes[] };
-   }
-   ```
-2. In `ConfigManager`: make `get()` return validated data only, expose `getError(): string | null`, and in `initPersistentState` restore the path only when validation passes. `set()` must refuse to write while the loaded file is invalid.
-3. In `ConfigFile.tsx` / `ConfigComponent.tsx`: when the selected file is invalid, show the reason in red under "Active Configuration" and hide "Next Step (Execute)".
-4. `readJsonSync` currently returns `null` both for "file missing" and "invalid JSON". Change the IPC handler in `main.ts:158-171` to return `{ exists, data, error }` so a file with a syntax error is reported instead of being treated as an empty config and then overwritten on the first edit.
-5. Add a small React error boundary around `<Wizard />` in `NewComponent.tsx` that shows the error and a "Forget config file" button (calls `setPath(null)` and clears `last-config-path.json`). `setPath(null)` currently does not clear the persisted path (`ConfigManager.ts:59`), fix that at the same time.
-
-**Verify.** Select `electron/package.json` as config: an error is shown, the file is not modified, restart opens on step 1 without a crash. Select a file containing `[null]`: same.
-
----
 
 <a id="sc-03"></a>
 ### SC-03 - Row results stick to the wrong rows after editing
@@ -502,8 +411,8 @@ Related type-safety gap: the `window.electronAPI` interface is declared twice (`
 
 **Fix.** While fixing the items above, extract and test:
 
-- `validateConfig(raw)` (SC-02): null, object, `[null]`, wrong types, valid.
-- `moveItem(list, from, to)` (SC-01): NaN, out of range, same index, normal move.
+- ~~`validateConfig(raw)` (SC-02)~~ - done with SC-02 (`electron/src/renderer/tools/validateConfig.test.ts`).
+- ~~`moveItem(list, from, to)` (SC-01)~~ - done with SC-01 (`electron/src/renderer/tools/moveItem.test.ts`).
 - `detectOverlap(source, target)` (SC-04): same, nested both ways, siblings with a common prefix (`/a/b` vs `/a/bc` must not be an overlap).
 - `humanizeError(raw, ctx)` (SC-09).
 - `parseProgressPercent(line)` (SC-07) with the real rclone lines.
@@ -538,7 +447,6 @@ Place them next to the code (`*.test.ts`); check that `tsconfig.app.json` / `tsc
 - `electron/package.json`: `mac.category` is `public.app-category.video` (should be `public.app-category.utilities`); `hardenedRuntime: true` has no effect without signing; the `portable` Windows target is still built although the last commits say "no portable" (confirm which is intended, `.github/generate_download_helper/config.ts` still lists it).
 - "Reveal in Finder" is shown on Windows too. `shell.showItemInFolder(dir)` opens the parent with the folder selected; for a directory `shell.openPath(dir)` (opens the folder itself) is usually what the user expects.
 - `PLAN.md` is titled "WebM Compressor - Development Plan" and mentions "ffmpeg embedded in the app".
-- The done-file name used by the workflow is `SUGGESTED_CHAGES_DOME.md`; keep or correct it deliberately.
 
 **Fix.** Add a "Bulk mode" section to the README with a screenshot, the config format and the meaning of `delete`; fix the category; decide on portable; expose `process.platform` through preload and label the button "Reveal in Finder" / "Show in Explorer".
 

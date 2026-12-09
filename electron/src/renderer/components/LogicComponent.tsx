@@ -1,5 +1,7 @@
 import { type FC } from "react";
 import type { RowState } from "./Wizard";
+import type { MainOptionalTypes } from "../../tools/commonTypes";
+import { moveItem } from "../tools/moveItem";
 
 type LogicComponentProps = {
   toConfig: () => void;
@@ -39,7 +41,7 @@ const LogicComponent: FC<LogicComponentProps> = ({
     setConfig(newData);
   };
 
-  const handleUpdateItem = (index: number, updates: any) => {
+  const handleUpdateItem = (index: number, updates: Partial<MainOptionalTypes>) => {
     if (isSyncing) return;
     const newData = [...data];
     newData[index] = { ...newData[index], ...updates };
@@ -48,10 +50,8 @@ const LogicComponent: FC<LogicComponentProps> = ({
 
   const handleMoveItem = (dragIndex: number, hoverIndex: number) => {
     if (isSyncing) return;
-    const dragItem = data[dragIndex];
-    const newData = [...data];
-    newData.splice(dragIndex, 1);
-    newData.splice(hoverIndex, 0, dragItem);
+    const newData = moveItem(data, dragIndex, hoverIndex);
+    if (newData === null) return; // invalid indexes or nothing to move - never touch the config
     setConfig(newData);
   };
 
@@ -93,7 +93,7 @@ const LogicComponent: FC<LogicComponentProps> = ({
             No configuration entries found in this file. Click "Add New Entry" to get started.
           </div>
         ) : (
-          data.map((item: any, index: number) => (
+          data.map((item, index: number) => (
             <RowCRUDComponent
               key={index}
               item={item}

@@ -18,9 +18,12 @@ export type RowState = {
 };
 
 function Wizard() {
-  const { path: configFile, setPath: setConfigFile, data: config } = useConfigManager();
+  const { path: configFile, setPath: setConfigFile, data: config, error: configError } = useConfigManager();
 
-  const [configWizzardStep, setConfigWizzardStep] = useState(true);
+  const [configWizzardStepState, setConfigWizzardStep] = useState(true);
+  // An invalid config file can never be executed - always fall back to step 1 where the reason is shown
+  const configUsable = Boolean(configFile) && !configError;
+  const configWizzardStep = configWizzardStepState || !configUsable;
   const [isSyncing, setIsSyncing] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [rowStates, setRowStates] = useState<Record<number, RowState>>({});
@@ -45,13 +48,13 @@ function Wizard() {
   }, [config, validateDirectories]);
 
   function selectLogicView() {
-    if (configFile) {
+    if (configUsable) {
       setConfigWizzardStep(false);
     }
   }
 
   const startSync = async () => {
-    if (isSyncing) return;
+    if (isSyncing || !configUsable) return;
 
     // Validate directories before starting
     await validateDirectories();
@@ -147,11 +150,11 @@ function Wizard() {
         <div
           className={clsx("wizard-step", {
             completed: isFinished,
-            disabled: !Boolean(configFile) || isSyncing,
+            disabled: !configUsable || isSyncing,
             active: !configWizzardStep,
           })}
           onClick={() => !isSyncing && selectLogicView()}
-          style={{ cursor: isSyncing || !configFile ? "not-allowed" : "pointer" }}
+          style={{ cursor: isSyncing || !configUsable ? "not-allowed" : "pointer" }}
         >
           <div className="wizard-dot">{isFinished ? "✓" : "2"}</div>
           <span className="wizard-label">Execute</span>
@@ -162,7 +165,12 @@ function Wizard() {
       <div className="wizard-content">
         <div className="step-body" style={{ flex: 1 }}>
           {configWizzardStep ? (
-            <ConfigComponent toLogic={() => selectLogicView()} configFile={configFile} setConfigFile={setConfigFile} />
+            <ConfigComponent
+              toLogic={() => selectLogicView()}
+              configFile={configFile}
+              configError={configError}
+              setConfigFile={setConfigFile}
+            />
           ) : (
             <LogicComponent
               toConfig={() => setConfigWizzardStep(true)}

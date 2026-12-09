@@ -5,6 +5,9 @@ import DropzoneDirectory from "./DropzoneDirectory";
 import ConfirmationModal from "./ConfirmationModal";
 import type { RowState } from "./Wizard";
 
+// Dedicated drag type for row reordering, so the card ignores every other kind of drag (files, folders, text)
+const ROW_DND_TYPE = "application/x-laymansync-row";
+
 interface RowCRUDComponentProps {
   item: MainOptionalTypes;
   index: number;
@@ -75,12 +78,14 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
       e.dataTransfer.setDragImage(cardRef.current, e.clientX - rect.left, e.clientY - rect.top);
     }
 
-    e.dataTransfer.setData("drag-index", index.toString());
+    e.dataTransfer.setData(ROW_DND_TYPE, index.toString());
     e.dataTransfer.effectAllowed = "move";
   };
 
   const handleDragOver = (e: React.DragEvent) => {
-    if (isSyncing) return;
+    // Only claim the drag when it is a row reorder. Anything else (e.g. a folder dragged from Finder
+    // that missed the dropzone) must not be accepted by the card.
+    if (isSyncing || !e.dataTransfer.types.includes(ROW_DND_TYPE)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     setIsDraggingOver(true);
@@ -91,13 +96,12 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
   };
 
   const handleDrop = (e: React.DragEvent) => {
-    if (isSyncing) return;
+    if (isSyncing || !e.dataTransfer.types.includes(ROW_DND_TYPE)) return;
     e.preventDefault();
     setIsDraggingOver(false);
-    const dragIndex = parseInt(e.dataTransfer.getData("drag-index"), 10);
-    if (dragIndex !== index) {
-      onMove(dragIndex, index);
-    }
+    const dragIndex = Number.parseInt(e.dataTransfer.getData(ROW_DND_TYPE), 10);
+    if (!Number.isInteger(dragIndex) || dragIndex === index) return;
+    onMove(dragIndex, index);
   };
 
   const handleRevealSource = () => {

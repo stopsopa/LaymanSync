@@ -186,3 +186,14 @@
   background-color: #d1690c !important;
   transform: translateY(1px);
 }
+
+.selected-config-error {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  border-top: 1px solid #f5c2c7;
+  padding-top: var(--spacing-md);
+  color: #d13212;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}

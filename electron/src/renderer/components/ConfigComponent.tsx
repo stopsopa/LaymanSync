@@ -4,16 +4,17 @@ import ConfigFile from "./ConfigFile";
 type ConfigComponentProps = {
   toLogic: () => void;
   configFile: string | null;
+  configError: string | null;
   setConfigFile: (file: string | null) => void;
 };
 
-const ConfigComponent: FC<ConfigComponentProps> = ({ toLogic, configFile, setConfigFile }) => {
+const ConfigComponent: FC<ConfigComponentProps> = ({ toLogic, configFile, configError, setConfigFile }) => {
   return (
     <div className="wizard-step-content" style={{ padding: "10px" }}>
       <h3 className="section-title">Configuration</h3>
 
       <div style={{ marginBottom: "var(--spacing-lg)" }}>
-        <ConfigFile value={configFile} onChange={setConfigFile} onNext={toLogic} />
+        <ConfigFile value={configFile} error={configError} onChange={setConfigFile} onNext={toLogic} />
       </div>
 
       {/* <button onClick={toLogic}>Next Step</button>
