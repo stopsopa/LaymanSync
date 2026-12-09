@@ -27,3 +27,4 @@ log.log
 /electron/src/renderer/version.json
 /structure-gen.json
 /public/
+/__linked/
