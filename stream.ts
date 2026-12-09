@@ -3,7 +3,7 @@ import * as readline from "node:readline";
 // 670.678 MiB / 708.002 MiB, 95%, 0 B/s, ETA - (xfr#21109/23551)
 const reg = /^\d*.\d* [^\s]+ \/ \d*.\d* [^\s]+, (\d+)%, \d+.*$/;
 
-let last = null;
+let last: string | null = null;
 
 /**
  * Function called for each line from stdin.
@@ -30,7 +30,7 @@ async function onLine(line: string): Promise<void> {
     if (match[1] !== last) {
       // in this line dumpt time in format of milliseconds and then match[1]
       // padd to even lenght
-      console.log(`${String(parseInt(Date.now() / 1000)).padStart(10, " ")} ${match[1]}`);
+      console.log(`${String(Math.floor(Date.now() / 1000)).padStart(10, " ")} ${match[1]}`);
       last = match[1];
     }
   }

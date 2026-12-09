@@ -129,6 +129,45 @@ EEE
       description: `test`,
       confirm: false,
     },
+    [`type`]: {
+      command: `
+TSC="electron/node_modules/.bin/tsc"
+
+if [ ! -f "\${TSC}" ]; then
+
+  echo "<% name %> error: \${TSC} not found, run first: /bin/bash electron/install.sh"
+
+  exit 1
+fi
+
+# electron/src/renderer/components/Footer.tsx imports version.json which is generated (not in git)
+node electron/scripts/generate-version.js || exit 1
+
+FAILED=""
+
+echo -e "\\n${BOLD}renderer${RESET}              electron/tsconfig.app.json"
+"\${TSC}" --noEmit --pretty -p electron/tsconfig.app.json || FAILED="\${FAILED} renderer"
+
+echo -e "\\n${BOLD}vite config${RESET}           electron/tsconfig.node.json"
+"\${TSC}" --noEmit --pretty -p electron/tsconfig.node.json || FAILED="\${FAILED} vite-config"
+
+echo -e "\\n${BOLD}main, preload, tools${RESET}  electron/tsconfig.electron.json"
+"\${TSC}" --noEmit --pretty -p electron/tsconfig.electron.json || FAILED="\${FAILED} electron"
+
+echo -e "\\n${BOLD}scripts, tools tests${RESET}  tsconfig.json"
+"\${TSC}" --noEmit --pretty -p tsconfig.json || FAILED="\${FAILED} scripts"
+
+if [ -n "\${FAILED}" ]; then
+
+  echo -e "\\n${RED}<% name %> error: typecheck failed in:\${FAILED}${RESET}\\n"
+
+  exit 1
+fi
+
+echo -e "\\n${GREEN}typecheck passed${RESET}\\n"
+`,
+      description: `typecheck (no emit) all typescript: renderer, vite config, main + preload + tools, root and .github scripts, tests`,
+    },
     [`coverage`]: {
       command: `   
 FILE="coverage/index.html"

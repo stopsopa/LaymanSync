@@ -1,0 +1,21 @@
+{
+  // Typecheck only (noEmit) for the TypeScript which is NOT covered by electron/tsconfig.*.json:
+  //   - scripts in the root and in .github, executed directly with: /bin/bash ts.sh <file>.ts
+  //   - electron/src/tools together with its *.test.ts, *.run.ts and cli.ts
+  // Run all typechecks with: xx type
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": ["ESNext"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "typeRoots": ["./electron/node_modules/@types"],
+    "types": ["node"]
+  },
+  "include": ["*.ts", ".github/**/*.ts", "electron/src/tools/**/*.ts"]
+}
