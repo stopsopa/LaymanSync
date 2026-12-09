@@ -148,7 +148,7 @@ ipcMain.on("sync:start", async (event, options: { sourceDir: string; destination
             resolve();
           }
         },
-      });
+      }).catch(reject); // errors thrown before rclone is spawned (missing source, missing binary) must reach the catch block
     });
   } catch (err: any) {
     let errorMessage = "";

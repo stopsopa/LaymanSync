@@ -29,6 +29,12 @@ cat <<EEE
   # WARNING: run this at least once
   # bring binary for our OS and architecture
 
+  launch the app for manual testing:
+    xx "app dev"   # hot reload (vite + electron), use this one day to day
+    xx "app run"   # full production build, then electron against it
+    both install deps and download rclone on first use
+    NOTE: changes in electron/src/main or electron/src/preload need restart of "app dev"
+
   dev server (xx "dev server"):
     http://localhost:4286/
     http://localhost:4286/public/download.html
@@ -118,6 +124,57 @@ read
 
 open "\${FILE}"
       `,
+      confirm: false,
+    },
+
+    [`app dev`]: {
+      command: `
+set -e
+
+if [ ! -d "electron/node_modules" ]; then
+  /bin/bash electron/install.sh
+fi
+
+if [ ! -d "electron/bin" ]; then
+  /bin/bash electron/download-bins.sh
+fi
+
+cat <<EEE
+
+  starting vite (http://localhost:5173) + electron with DevTools
+  renderer changes hot reload, for changes in src/main or src/preload stop (ctrl+c) and run again
+
+EEE
+
+/bin/bash electron/dev.sh
+`,
+      description: `launch app for manual testing - dev mode with hot reload`,
+      confirm: false,
+    },
+    [`app run`]: {
+      command: `
+set -e
+
+if [ ! -d "electron/node_modules" ]; then
+  /bin/bash electron/install.sh
+fi
+
+if [ ! -d "electron/bin" ]; then
+  /bin/bash electron/download-bins.sh
+fi
+
+cat <<EEE
+
+  full build (npm run build) and then launching electron against built files
+  closest to what user gets, without packaging to dmg/exe
+
+EEE
+
+/bin/bash electron/compile.sh
+
+(cd electron && npx electron .)
+`,
+      description: `launch app for manual testing - from production build`,
       confirm: false,
     },
 
