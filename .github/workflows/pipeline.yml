@@ -1,4 +1,4 @@
-name: Build & Release Pipeline
+name: Build Pipeline
 
 on:
   push:
@@ -37,7 +37,7 @@ env:
   # If 'true', it follows the 'upload_artifacts' manual input (default: true).
   UPLOAD_ARTIFACTS: "true"
   # List of environments that MUST be protected by a gate
-  REQUIRED_GATED_ENVS: "test, development, production"
+  REQUIRED_GATED_ENVS: "test, development"
 
 jobs:
   # STEP 0: Debug Information
@@ -249,17 +249,13 @@ jobs:
       - run: echo "QA Gate - Approved"
 
   # 🚨 CONFIGURATION REQUIRED:
-  # You MUST configure TWO environments in GitHub Repo Settings > Environments:
+  # You MUST configure the environments 'test' and 'development' in GitHub Repo Settings > Environments:
   #
-  # 1. 'development' (For QA Build)
   #    - Go to Settings > Environments > New environment > Name: development
   #    - Configure environment > Check "Required reviewers" > Add yourself (stopsopa)
   #    - Save protection rules
   #
-  # 2. 'production' (For Official Release)
-  #    - Go to Settings > Environments > New environment > Name: production
-  #    - Configure environment > Check "Required reviewers" > Add yourself (stopsopa)
-  #    - Save protection rules
+  # (environment 'production' was the gate of the old semantic-release job, it is not used any more)
   qa-build:
     name: 🚧 QA Build (${{ matrix.os }})
     needs:
@@ -423,127 +419,6 @@ jobs:
           - **Download**: [View Artifacts](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts)
           EOF
 
-  # STEP 3: The "Gatekeeper" for Production
-  # Gate: Production Approval
-  # Similar to qa-gate: Stops the branch gracefully on Rejection/Timeout.
-  bump-gate:
-    name: 🛡️ Prod Gate
-    needs: qa-build
-    runs-on: ubuntu-latest
-    environment: production
-    continue-on-error: true
-    outputs:
-      approved: ${{ steps.check.outputs.approved }}
-    steps:
-      - name: ✅ Mark Approved
-        id: check
-        run: |
-          echo "approved=true" >> $GITHUB_OUTPUT
-          cat <<EOF >> $GITHUB_STEP_SUMMARY
-          ### 🛡️ Prod Gate
-          - **Status**: Approved
-          EOF
-      - run: echo "Prod Gate - Approved"
-
-  bump:
-    name: 🚀 Bump Version (Prod)
-    needs:
-      - qa-build
-      - bump-gate
-    if: needs.bump-gate.outputs.approved == 'true'
-    # LOGIC SUMMARY:
-    # 1. If 'bump-gate' FAILS (timeout/rejection), it turns Red but the workflow stays Green (due to continue-on-error).
-    # 2. 'bump-gate' failure means the 'approved' output is NEVER set.
-    # 3. This job checks for 'approved' == 'true'. Since it's missing, this condition evaluates to FALSE.
-    # 4. Result: This job is SKIPPED (Grey), not Failed.
-    # 5. Conclusion: The pipeline stops here gracefully without marking the run as Failed.
-    runs-on: ubuntu-latest
-    # environment: production # Removed: Handled by gate
-    defaults:
-      run:
-        working-directory: ./electron
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    outputs:
-      new_tag: ${{ steps.release.outputs.new_tag }}
-      released: ${{ steps.release.outputs.released }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # Use the resolved RELEASE_TAG for checkout
-          ref: ${{ env.RELEASE_TAG }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: 🔍 Audit
-        run: |
-          env | grep -E "STEP_|GITHUB_|RELEASE_TAG" | sort
-          cat <<EOF >> $GITHUB_STEP_SUMMARY
-          ### 🔍 Audit (Bump)
-          Checking environment variables for release.
-          EOF
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: ".nvmrc"
-          cache: "npm"
-          cache-dependency-path: electron/package-lock.json
-
-      - name: 📦 Install & Release
-        id: release
-        run: |
-          npm ci
-
-          # Detection Strategy
-          git fetch --tags
-          OLD_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
-          echo "Old tag: $OLD_TAG"
-
-          # Step B: Run semantic-release (creates new tag if changes exist)
-          npx semantic-release
-
-          # Step C: Get the latest tag again
-          git fetch --tags
-          NEW_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
-          echo "New tag: $NEW_TAG"
-
-          # Step D: Compare. If different, we have a release!
-          if [ "$OLD_TAG" != "$NEW_TAG" ] && [ -n "$NEW_TAG" ]; then
-            echo "New release detected: $NEW_TAG"
-            # Set outputs for the next job to see
-            echo "new_tag=$NEW_TAG" >> $GITHUB_OUTPUT
-            echo "released=true" >> $GITHUB_OUTPUT
-            echo "STEP_BUMP_RELEASE_CREATED=true" >> $GITHUB_ENV
-            printf "### 🚀 Release Created\n- **New Tag**: %s\n- **Old Tag**: %s\n" "$NEW_TAG" "$OLD_TAG" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "released=false" >> $GITHUB_OUTPUT
-            echo "STEP_BUMP_RELEASE_SKIPPED=true" >> $GITHUB_ENV
-            printf "### ℹ️ Release Skipped\nNo changes detected since %s.\n" "$OLD_TAG" >> $GITHUB_STEP_SUMMARY
-          fi
-
-      - name: 🔍 State Check (Final)
-        run: |
-          env | grep "STEP_" | sort
-          cat <<EOF >> $GITHUB_STEP_SUMMARY
-          ### 🔍 State Check (Final)
-          Bump process completed.
-          EOF
-
-  # STEP 4: Build & Publish (Only if Step 3 released something)
-  build-release:
-    needs: bump
-    if: needs.bump.outputs.released == 'true'
-    uses: ./.github/workflows/release.yml
-    with:
-      tag_name: ${{ needs.bump.outputs.new_tag }}
-    secrets: inherit
-
-  # STEP 5: Deploy to GitHub Pages (Release update)
-  pages:
-    needs: [bump, build-release]
-    if: needs.bump.outputs.released == 'true'
-    uses: ./.github/workflows/deploy-pages.yml
-    with:
-      version: ${{ needs.bump.outputs.new_tag }}
-    secrets: inherit
+  # RELEASE IS NOT PART OF THIS WORKFLOW.
+  # The only way to release: /bin/bash tag.sh (xx publish) - it creates and pushes a version tag,
+  # and the pushed tag starts .github/workflows/release.yml

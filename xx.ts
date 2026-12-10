@@ -90,6 +90,14 @@ cat <<EEE
     http://localhost:4286/
     http://localhost:4286/public/download.html
 
+-- RELEASE --
+
+  xx publish               new tag (patch / minor / major) pushed: github actions build and publish the release
+                           (before it: section "## <new tag>" in changelog.md)
+                           the only way to release, the script behind it: tag.sh (instruction at its top)
+  xx "release notes preview" v2.2.3
+                           the body of the release page for that tag, without releasing
+
 EEE
 
       `,
@@ -299,7 +307,26 @@ fi
 `,
       confirm: false,
     },
+    [`release notes preview`]: {
+      command: `
+set -e
 
+TAG="\${1:-v0.0.0}"
+
+# the same call the release workflow does (.github/workflows/release.yml, job create-release)
+/bin/bash bash/release_notes.sh "\${TAG}" stopsopa/LaymanSync "\$(git rev-parse --abbrev-ref HEAD)"
+`,
+      description: `print the body of the github release page. Optional argument: tag, to see its section of changelog.md, e.g. xx "release notes preview" v2.2.3`,
+      confirm: false,
+    },
+    [`publish`]: {
+      command: `
+set -e
+/bin/bash tag.sh "\$@"
+`,
+      description: `create and push new tag (choose patch / minor / major, or: xx publish patch), github actions will build and publish the release`,
+      confirm: false,
+    },
     ...setup,
   };
 };

@@ -1,31 +1,69 @@
 name: Release Build
 
-on:
-  # Trigger 1: Global Event Listener
-  # This waits for a GitHub global event. Specifically, when someone (or a bot using a Personal Access Token)
-  # creates a new Release in the "Releases" tab.
-  # Note: Releases created by the default GITHUB_TOKEN will NOT trigger this (to prevent recursion).
-  release:
-    types: [published]
-  # This trigger allows this workflow to be called by other workflows (like bump-version.yml)
-  workflow_call:
-    inputs:
-      tag_name:
-        description: "The tag to release (e.g. v1.0.0). Defaults to github.ref_name."
-        required: false
-        type: string
+# THE ONLY WAY TO RELEASE THIS PROJECT: push of a version tag (vX.Y.Z).
+# The tag is created and pushed by /bin/bash tag.sh (xx publish), see the top of that file.
+#
+#   push of tag vX.Y.Z -> test & build -> GitHub Release created -> installers built and attached -> download page
+#
+# The tag is the version of the application (electron/package.json is set from it during the build).
+# Nothing is published when tests fail.
+#
+# There is no other trigger on purpose: no manual run, no release created by hand in the "Releases" tab,
+# no automatic bump after a push to a branch.
 
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+# nothing by default, every job asks for what it needs
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-code:
-    name: "📦 Step 1: Build Application Code (Release)"
+    name: "🧪 Tests & 📦 Build Application Code (Release)"
     runs-on: ubuntu-latest
+    outputs:
+      # branch the tagged commit belongs to: main | multiple | '' (none of them)
+      branch: ${{ steps.context.outputs.branch }}
+      prerelease: ${{ steps.context.outputs.prerelease }}
     steps:
+      # fetch-depth 0: all branches are needed to find the one the tag belongs to
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag_name || github.ref }}
+          fetch-depth: 0
+
+      # Two lines of releases live in this repository:
+      #   branch main      v1.x  LaymanSync      regular release
+      #   branch multiple  v2.x  LaymanSyncBulk  marked as pre-release, so "Latest" stays on the main line
+      # (the same as the releases made before by semantic-release)
+      - name: "🔍 Release Context"
+        id: context
+        shell: bash
+        run: |
+          TAG="${{ github.ref_name }}"
+          BRANCHES="$(git branch -r --contains "refs/tags/${TAG}" --format='%(refname:short)')"
+          echo "Remote branches containing ${TAG}:"
+          echo "${BRANCHES}"
+          BRANCH=""
+          if echo "${BRANCHES}" | grep -q -x "origin/main"; then
+            BRANCH="main"
+          elif echo "${BRANCHES}" | grep -q -x "origin/multiple"; then
+            BRANCH="multiple"
+          fi
+          PRERELEASE="true"
+          if [ "${BRANCH}" = "main" ]; then
+            PRERELEASE="false"
+          fi
+          echo "branch=${BRANCH}" >> $GITHUB_OUTPUT
+          echo "prerelease=${PRERELEASE}" >> $GITHUB_OUTPUT
+          cat <<EOF >> $GITHUB_STEP_SUMMARY
+          ### 🔍 Release Context
+          - **Tag**: ${TAG}
+          - **Branch**: ${BRANCH:-none of main, multiple - download page will not be updated}
+          - **Pre-release**: ${PRERELEASE}
+          EOF
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -34,20 +72,30 @@ jobs:
           cache: "npm"
           cache-dependency-path: electron/package-lock.json
 
-      - name: "📦 Install, Sync & Build"
+      - name: 📦 Install Dependencies
+        working-directory: ./electron
+        run: npm ci
+
+      - name: 🧪 Run Tests
+        shell: bash
+        run: |
+          # The tests need to find modules installed in electron/node_modules
+          # and ts.sh is in the root. we add electron/node_modules/.bin to path
+          export PATH=$PATH:$(pwd)/electron/node_modules/.bin
+          /bin/bash ts.sh --test
+
+      - name: "📦 Version Sync & Build"
         working-directory: ./electron
         shell: bash
         run: |
-          npm ci
-          # Version Sync
-          REF_NAME=${{ inputs.tag_name || github.ref_name }}
+          REF_NAME=${{ github.ref_name }}
           VERSION=${REF_NAME#v}
           echo "Setting package.json version to $VERSION"
           npm version $VERSION --no-git-tag-version --allow-same-version
 
           npm run build
           cat <<EOF >> $GITHUB_STEP_SUMMARY
-          ### 📦 Step 1: Build Application Code
+          ### 📦 Build Application Code
           - **Version**: $VERSION
           - **Status**: Completed
           EOF
@@ -63,9 +111,44 @@ jobs:
             electron/setup.json
           retention-days: 1
 
+  # The release page exists before the installers are built: the four package jobs only attach files to it
+  # (without it they would race to create it).
+  create-release:
+    name: "📝 Create GitHub Release"
+    needs: build-code
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # fetch-depth 0: bash/release_notes.sh looks for the previous tag
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: "📝 Release notes & release"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          /bin/bash bash/release_notes.sh "${TAG}" "${{ github.repository }}" "${{ needs.build-code.outputs.branch }}" > release_notes.md
+          cat release_notes.md
+
+          # run again for the same tag ("Re-run jobs"): the release is already there
+          if gh release view "${TAG}" > /dev/null 2>&1; then
+            gh release edit "${TAG}" --notes-file release_notes.md
+          else
+            gh release create "${TAG}" --verify-tag --title "${TAG}" --notes-file release_notes.md \
+              --prerelease=${{ needs.build-code.outputs.prerelease }}
+          fi
+
   package:
     name: 🏗️ Package (${{ matrix.target }} ${{ matrix.arch }})
-    needs: build-code
+    needs:
+      - build-code
+      - create-release
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -93,17 +176,14 @@ jobs:
         run: |
           echo "### Release Context ###"
           echo "Event ${{ github.event_name }}: >${{ github.event_name }}<"
-          echo "Tag ${{ inputs.tag_name }}:   >${{ inputs.tag_name }}<"
           echo "Ref ${{ github.ref_name }}:   >${{ github.ref_name }}<"
           cat <<EOF >> $GITHUB_STEP_SUMMARY
           ### 🔍 Audit (Release - ${{ matrix.target }} ${{ matrix.arch }})
           - **Event**: ${{ github.event_name }}
-          - **Tag**: ${{ inputs.tag_name || github.ref_name }}
+          - **Tag**: ${{ github.ref_name }}
           EOF
 
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag_name || github.ref }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -158,10 +238,14 @@ jobs:
           $(if [ -d "bin" ]; then find bin -maxdepth 4 -not -path '*/.*'; else echo "bin directory not found"; fi)
           EOF
 
+      # electron-builder attaches the files to the release created by the job create-release.
+      # EP_GH_IGNORE_TIME: by default it refuses to attach files to a release published more
+      # than 2 hours ago, which would break "Re-run failed jobs" done later.
       - name: "🏗️ Step B: Packaging Electron App (Publish)"
         working-directory: ./electron
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EP_GH_IGNORE_TIME: "true"
           DEBUG: electron-builder
         shell: bash
         run: |
@@ -183,12 +267,27 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG_NAME=${{ inputs.tag_name || github.ref_name }}
+          TAG_NAME=${{ github.ref_name }}
           gh release upload $TAG_NAME package.json --clobber
           cat <<EOF >> $GITHUB_STEP_SUMMARY
           ### 📤 Upload Build Metadata (${{ matrix.target }} ${{ matrix.arch }})
           Metadata (\`package.json\`) uploaded to release.
           EOF
+
+  # Download page of the branch (https://stopsopa.github.io/LaymanSync/<branch>/download.html) points to the new version.
+  # Only when all installers are attached, and only for a tag which belongs to main or multiple.
+  pages:
+    name: 🌐 Download page
+    needs:
+      - build-code
+      - package
+    if: needs.build-code.outputs.branch != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/deploy-pages.yml
+    with:
+      version: ${{ github.ref_name }}
+      branch: ${{ needs.build-code.outputs.branch }}
 
   summary:
     name: 📢 Release Summary
@@ -198,13 +297,13 @@ jobs:
     steps:
       - name: 📢 Summary
         run: |
-          TAG_NAME=${{ inputs.tag_name || github.ref_name }}
+          TAG_NAME=${{ github.ref_name }}
           REPO_URL="https://github.com/${{ github.repository }}"
           RELEASE_URL="$REPO_URL/releases/tag/$TAG_NAME"
 
           cat <<EOF >> $GITHUB_STEP_SUMMARY
           ### 🚀 Release Build Pipeline Complete!
-          All macOS and Windows builds (x64 and arm64) have finished.
+          Result of the package jobs (macOS and Windows, x64 and arm64): **${{ needs.package.result }}**
 
           You can view the release and download the artifacts here:
           👉 [**$TAG_NAME**]($RELEASE_URL)
