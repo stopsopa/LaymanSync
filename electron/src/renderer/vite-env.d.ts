@@ -18,6 +18,7 @@ declare global {
         entries: { source?: string; target?: string; delete?: boolean }[],
       ) => Promise<{ index: number; problems: string[]; warnings: string[] }[]>;
       startSync: (options: { source: string; target: string; deleteMode: boolean; index: number }) => void;
+      stopSync: () => void;
       onSyncProgress: (callback: (data: { index: number; data: any }) => void) => () => void;
       onSyncLog: (callback: (data: { index: number; line: string }) => void) => () => void;
       onSyncEnd: (callback: (result: { index: number; error: string | null; duration: string }) => void) => () => void;

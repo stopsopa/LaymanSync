@@ -80,7 +80,10 @@ export default async function driveCompression(options: DriveCompressionOptions)
 
   return new Promise<void>((resolve) => {
     try {
-      const child = spawn(mainExec, args);
+      const child = spawn(mainExec, args, { signal: options.signal });
+
+      // after abort both "error" and "close" are emitted: end() has to be called only once
+      let ended = false;
 
       let stdoutRemainder = "";
       let stderrRemainder = "";
@@ -115,6 +118,8 @@ export default async function driveCompression(options: DriveCompressionOptions)
       child.stderr.on("data", (data) => handleData(data, false));
 
       child.on("error", (err) => {
+        if (ended) return;
+        ended = true;
         logBufferer.flush();
         const duration = timeHumanReadable(Date.now() - startTime);
         end(err.message, duration);
@@ -122,6 +127,8 @@ export default async function driveCompression(options: DriveCompressionOptions)
       });
 
       child.on("close", (code) => {
+        if (ended) return;
+        ended = true;
         // Process remaining content if any
         if (stdoutRemainder) logBufferer.collect(stdoutRemainder);
         if (stderrRemainder) logBufferer.collect("[stderr] " + stderrRemainder);

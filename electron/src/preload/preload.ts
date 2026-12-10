@@ -42,6 +42,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   startSync: (options: { source: string; target: string; deleteMode: boolean; index: number }) =>
     ipcRenderer.send("sync:start", options),
 
+  // Stop the running sync (kills rclone), entries after it are not started by the renderer
+  stopSync: () => ipcRenderer.send("sync:stop"),
+
   // Listen for sync progress events
   onSyncProgress: (callback: (data: { index: number; data: any }) => void) => {
     const listener = (_event: any, data: { index: number; data: any }) => callback(data);
@@ -82,6 +85,7 @@ declare global {
         entries: { source?: string; target?: string; delete?: boolean }[],
       ) => Promise<{ index: number; problems: string[]; warnings: string[] }[]>;
       startSync: (options: { source: string; target: string; deleteMode: boolean; index: number }) => void;
+      stopSync: () => void;
       onSyncProgress: (callback: (data: { index: number; data: any }) => void) => () => void;
       onSyncLog: (callback: (data: { index: number; line: string }) => void) => () => void;
       onSyncEnd: (callback: (result: { index: number; error: string | null; duration: string }) => void) => () => void;

@@ -127,7 +127,12 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
 
   // Auto-expand logs when sync starts or ends, collapse on reset
   useEffect(() => {
-    if (state?.status === "running" || state?.status === "done" || state?.status === "error") {
+    if (
+      state?.status === "running" ||
+      state?.status === "done" ||
+      state?.status === "error" ||
+      state?.status === "stopped"
+    ) {
       setIsLogsExpanded(true);
     } else if (!state || state.status === "waiting") {
       setIsLogsExpanded(false);
@@ -141,12 +146,15 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
     if (state.status === "running") return `SYNCING: ${progressPercent}`;
     if (state.status === "done") return `FINISHED (${state.duration || "0s"})`;
     if (state.status === "error") return "ERROR OCCURRED";
+    if (state.status === "stopped") return `STOPPED BY USER AT ${state.progress?.progressPercentHuman || "0%"}`;
+    if (state.status === "skipped") return "SKIPPED - NOT STARTED";
     return "WAITING IN QUEUE";
   };
 
   const getProgressColor = () => {
     if (state?.status === "done") return "var(--aws-green)";
     if (state?.status === "error") return "var(--aws-red)";
+    if (state?.status === "stopped") return "#b06000";
     return "var(--aws-blue)";
   };
 
@@ -535,7 +543,10 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
                 ? "Waiting in queue..."
                 : "Initializing..."}
             {state?.error && (
-              <div style={{ color: "#f28b82", marginTop: "8px", fontWeight: "bold" }}>ERROR: {state.error}</div>
+              <div style={{ color: "#f28b82", marginTop: "8px", fontWeight: "bold" }}>
+                {state.status === "stopped" ? "" : "ERROR: "}
+                {state.error}
+              </div>
             )}
           </pre>
           <div

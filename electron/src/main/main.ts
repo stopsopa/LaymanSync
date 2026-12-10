@@ -37,6 +37,25 @@ async function createWindow() {
     title: "LaymanSyncBulk",
   });
 
+  // Closing the window (also Cmd+Q) while rclone is running: ask first. "Keep running" cancels the closing.
+  mainWindow.on("close", (e) => {
+    if (!currentJob || !mainWindow) return;
+    const answer = dialog.showMessageBoxSync(mainWindow, {
+      type: "warning",
+      title: "LaymanSyncBulk",
+      message: "A sync is running. Stop it and quit?",
+      detail: "The entry which is running now will be stopped in the middle, the entries after it will not be started.",
+      buttons: ["Stop and quit", "Keep running"],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (answer === 1) {
+      e.preventDefault();
+    } else {
+      stopCurrentJob(false);
+    }
+  });
+
   if (process.platform === "darwin" && app.dock) {
     try {
       app.dock.setIcon(iconPath);
@@ -196,12 +215,43 @@ ipcMain.handle("sync:preflight", (_event, entries: PreflightEntry[]) => {
   return preflight(Array.isArray(entries) ? entries : []);
 });
 
+// The rclone job which is running now (entries run strictly one at a time), null when idle
+let currentJob: { abort: AbortController; stoppedByUser: boolean } | null = null;
+
+export const STOPPED_BY_USER = "Stopped by user";
+
+// Kills the running rclone. byUser: the row ends as "Stopped by user", not as an error
+function stopCurrentJob(byUser: boolean) {
+  if (!currentJob) return;
+  currentJob.stoppedByUser = currentJob.stoppedByUser || byUser;
+  currentJob.abort.abort();
+}
+
+// Stop button
+ipcMain.on("sync:stop", () => stopCurrentJob(true));
+
+// rclone must never outlive the application: without this it keeps copying (and deleting) with no UI
+app.on("will-quit", () => stopCurrentJob(false));
+
 // Start sync/copy operation
 ipcMain.on(
   "sync:start",
   async (event, options: { source: string; target: string; deleteMode: boolean; index: number }) => {
     const accumulatedLogs: string[] = [];
     const index = options.index;
+
+    // the window can be gone while rclone still reports (closing the app during a sync)
+    const send = (channel: string, payload: unknown) => {
+      if (!event.sender.isDestroyed()) event.sender.send(channel, payload);
+    };
+
+    if (currentJob) {
+      send("sync:end", { index, error: "Not started: another sync is already running.", duration: "0s" });
+      return;
+    }
+
+    const job = { abort: new AbortController(), stoppedByUser: false };
+    currentJob = job;
 
     try {
       // The same checks the renderer did before Start, repeated here:
@@ -225,30 +275,31 @@ ipcMain.on(
           source: options.source,
           target: options.target,
           delete: options.deleteMode,
+          signal: job.abort.signal,
           progressEvent: (data) => {
             const now = Date.now();
             lastProgressData = data;
 
             // Only send if enough time has passed since last update
             if (now - lastProgressSent >= THROTTLE_MS) {
-              event.sender.send("sync:progress", { index, data });
+              send("sync:progress", { index, data });
               lastProgressSent = now;
             }
           },
           log: (line) => {
             accumulatedLogs.push(line);
-            event.sender.send("sync:log", { index, line });
+            send("sync:log", { index, line });
           },
           end: (error, duration) => {
             // Send final progress update if there's one pending
             if (lastProgressData && Date.now() - lastProgressSent >= THROTTLE_MS) {
-              event.sender.send("sync:progress", { index, data: lastProgressData });
+              send("sync:progress", { index, data: lastProgressData });
             }
 
             if (error) {
               reject({ error, duration });
             } else {
-              event.sender.send("sync:end", { index, error: null, duration });
+              send("sync:end", { index, error: null, duration });
               resolve();
             }
           },
@@ -264,6 +315,16 @@ ipcMain.on(
         duration = err.duration;
       } else {
         errorMessage = err.message || String(err);
+      }
+
+      // Killed on purpose: not an error, no translation and no log context
+      if (job.abort.signal.aborted) {
+        send("sync:end", {
+          index,
+          error: job.stoppedByUser ? STOPPED_BY_USER : "Stopped: the application was closed",
+          duration,
+        });
+        return;
       }
 
       // Translation for Rclone exit code 7 (Fatal Error)
@@ -286,11 +347,13 @@ ipcMain.on(
       }
 
       console.error("Sync operation failed:", errorMessage);
-      event.sender.send("sync:end", {
+      send("sync:end", {
         index,
         error: errorMessage,
         duration: duration,
       });
+    } finally {
+      if (currentJob === job) currentJob = null;
     }
   },
 );

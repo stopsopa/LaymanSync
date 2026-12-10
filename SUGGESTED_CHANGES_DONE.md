@@ -11,6 +11,7 @@ Status: **solved** = implemented, **put aside** = deliberately not done (reason 
 | [SC-03](#sc-03) | Row results stick to the wrong rows after editing | solved | 2026-12-10 | High | Results of a run were keyed by position; add, remove or reorder after a run showed them on the wrong entry. |
 | [SC-04](#sc-04) | No pre-flight validation before Start | solved | 2026-12-10 | High | Start was enabled with empty rows, missing folders, identical or overlapping source/target. |
 | [SC-05](#sc-05) | No confirmation before a destructive (delete) run | solved | 2026-12-10 | High | `rclone sync` jobs started with one click; the only warning was a hover popover. |
+| [SC-06](#sc-06) | rclone cannot be stopped and survives closing the app | solved | 2026-12-10 | High | No Stop button; closing the window left rclone running in the background and main could throw on a destroyed window. |
 
 ---
 
@@ -236,3 +237,44 @@ Start the batch only from `onConfirm`. Also make the label on the button reflect
 - Not run again after the buttons were renamed to No / Yes and the focus was moved to No.
 
 **Left open.** `ConfirmationModal` is still used for removing an entry (`RowCRUDComponent.tsx`), so the app has two looks of dialogs now.
+
+---
+
+<a id="sc-06"></a>
+### SC-06 - rclone cannot be stopped and survives closing the app
+
+**Status:** solved (2026-12-10) | **Severity:** High | **Where:** `electron/src/tools/driveCompression.ts:83` (frozen dir), `electron/src/main/main.ts:69-71, 184-286`, `electron/src/renderer/tools/driveCompressionMultiple.ts`
+
+**Problem.**
+
+- There is no Stop/Cancel. A wrong target or a multi-hour job can only be ended by quitting.
+- Quitting does not end it either: `window-all-closed` calls `app.quit()`, but the spawned rclone is an independent child and keeps running with no UI. With delete enabled that is a deletion job the user believes was cancelled.
+- If only the window is destroyed while a job runs, the `event.sender.send(...)` calls in `main.ts:212-228` throw "Object has been destroyed" inside the rclone callbacks.
+- The renderer loop would also continue with the next entries after one is killed.
+
+**Fix.** Needs one small, backwards-compatible change in the frozen dir.
+
+1. `electron/src/tools/commonTypes.ts`: add `signal?: AbortSignal` to `DriveCompressionOptions`.
+2. `electron/src/tools/driveCompression.ts:83`: `const child = spawn(mainExec, args, { signal: options.signal });`. Node kills the child on abort and emits `error` (AbortError), which the existing handler at line 117 already turns into `end(err.message, duration)`. Guard against `end` being called twice (both `error` and `close` fire) with a local `let ended = false`.
+3. `main.ts`: keep `let currentAbort: AbortController | null`; create it in `sync:start`, pass `signal`, clear it in a `finally`. Add `ipcMain.on("sync:stop", () => currentAbort?.abort())`. Reject a second `sync:start` while one is running.
+4. `main.ts`: wrap sends in a helper `const send = (ch, payload) => { if (!event.sender.isDestroyed()) event.sender.send(ch, payload); }`.
+5. `main.ts`: `app.on("before-quit", () => currentAbort?.abort())`. Also handle the window `close` event: if a job is running, show `dialog.showMessageBoxSync` ("A sync is running. Stop it and quit?") and `preventDefault()` on "Keep running".
+6. Renderer: add `stopSync` to preload, a "Stop" button in `LogicComponent` (shown while `isSyncing`), and an `aborted` flag in `renderer/tools/driveCompressionMultiple.ts` so the loop breaks instead of starting the next entry. Rows that never started should end as "SKIPPED", not stay "WAITING".
+7. Translate the abort error to "Stopped by user" in the row.
+
+**Verify.** Start a large copy, press Stop: the row ends as "Stopped by user", `pgrep rclone` prints nothing, later rows are not started. Start again and quit with Cmd+Q: prompt appears, and after confirming `pgrep rclone` prints nothing.
+
+**What was done.**
+
+1. Frozen dir, the two changes proposed above and nothing else: `commonTypes.ts` got the optional `signal?: AbortSignal`, `driveCompression.ts` passes it to `spawn` and guards `end()` against being called twice (after abort both `error` and `close` are emitted). Without `signal` the behaviour is the same as before.
+2. `main.ts`: one `currentJob` (abort controller + "stopped by user" flag). `sync:start` refuses a second job while one is running and passes the signal. New IPC `sync:stop`. All `event.sender.send` calls go through a helper which checks `isDestroyed()`. A killed job ends with "Stopped by user" (or "Stopped: the application was closed") and skips the error translation.
+3. `main.ts`: `will-quit` kills the running rclone. The window `close` event (also Cmd+Q) asks "A sync is running. Stop it and quit?" with "Stop and quit" / "Keep running"; "Keep running" (the default, also Esc) cancels the closing.
+   `will-quit`, not `before-quit` as proposed: `before-quit` fires before the windows are asked to close, so it would kill rclone before the user could answer "Keep running".
+4. Renderer: `stopSync` in preload and both typings. Red "Stop" button next to Start while a sync runs ("Stopping..." after the click). The loop in `renderer/tools/driveCompressionMultiple.ts` asks before every entry whether to stop. New row states: `stopped` ("STOPPED BY USER AT n%", orange bar, no red error frame) and `skipped` ("SKIPPED - NOT STARTED") for the entries which were never started.
+
+**Verification.** Run in the real app (separate instance on temporary folders with 40 000 / 60 000 small files, driven by a script, 2026-12-10):
+
+- Stop: row 1 was at "SYNCING: 35%" with one rclone process; after Stop: "STOPPED BY USER AT 40%", row 2 "SKIPPED - NOT STARTED", no rclone process, the number of files in the destination did not grow any more (6699, same one second later), nothing was copied for row 2, Start was enabled again.
+- Close during a sync, answer "Keep running": the window stayed and rclone kept running. Close again, answer "Stop and quit": the app quit and no rclone process was left; the destination did not grow after the quit.
+- The system dialog itself was replaced by a stub returning the answer, so its look was not seen. Windows was not tested (there the process is terminated, not asked to stop).
+- Unit tests 44 pass, typecheck and build pass.

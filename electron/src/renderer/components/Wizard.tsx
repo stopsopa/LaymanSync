@@ -8,7 +8,11 @@ import type { MainTypes, ProgressData, DriveCompressionOptions } from "../../too
 import driveCompressionMultiple from "../tools/driveCompressionMultiple";
 import StartConfirmation, { type DestructiveEntry } from "./StartConfirmation";
 
-export type RowStatus = "waiting" | "running" | "done" | "error";
+// stopped: killed by the Stop button. skipped: never started, because the batch was stopped before it
+export type RowStatus = "waiting" | "running" | "done" | "error" | "stopped" | "skipped";
+
+// the same text main.ts sends in sync:end for a job killed by the Stop button
+const STOPPED_BY_USER = "Stopped by user";
 
 export type RowPreflight = { problems: string[]; warnings: string[] };
 
@@ -127,9 +131,22 @@ function Wizard() {
     setConfirmOpen(true);
   };
 
+  // SC-06: Stop button. The ref is read by the loop over entries, the state is for the button
+  const stopRequested = useRef(false);
+  const [isStopping, setIsStopping] = useState(false);
+
+  const stopSync = () => {
+    if (!isSyncing || stopRequested.current) return;
+    stopRequested.current = true;
+    setIsStopping(true);
+    window.electronAPI.stopSync();
+  };
+
   const startSync = async () => {
     if (isSyncing || !configUsable) return;
 
+    stopRequested.current = false;
+    setIsStopping(false);
     setIsSyncing(true);
     setIsFinished(false);
 
@@ -172,7 +189,7 @@ function Wizard() {
             ...prev,
             [i]: {
               ...prev[i],
-              status: error ? "error" : "done",
+              status: !error ? "done" : error === STOPPED_BY_USER ? "stopped" : "error",
               error: error,
               duration: duration,
             },
@@ -182,10 +199,17 @@ function Wizard() {
     });
 
     try {
-      await driveCompressionMultiple(options);
+      await driveCompressionMultiple(options, () => stopRequested.current);
     } catch (e) {
       console.error("Batch sync failed:", e);
     } finally {
+      // entries which were never started because of Stop
+      setRowStates((prev) =>
+        Object.fromEntries(
+          Object.entries(prev).map(([i, row]) => [i, row.status === "waiting" ? { ...row, status: "skipped" } : row]),
+        ),
+      );
+      setIsStopping(false);
       setIsSyncing(false);
       setIsFinished(true);
     }
@@ -253,6 +277,8 @@ function Wizard() {
               problemsCount={problemsCount}
               onConfigMutated={clearResults}
               onStart={requestStart}
+              onStop={stopSync}
+              isStopping={isStopping}
               onReset={resetSync}
             />
           )}

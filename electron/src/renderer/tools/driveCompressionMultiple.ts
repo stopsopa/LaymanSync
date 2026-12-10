@@ -4,8 +4,14 @@ import type { DriveCompressionOptions } from "../../tools/commonTypes";
  * Renderer-side implementation of driveCompressionMultiple.
  * It uses the indexed IPC channels to coordinate multiple sequential sync jobs.
  */
-export default async function driveCompressionMultiple(options: DriveCompressionOptions[]) {
+export default async function driveCompressionMultiple(
+  options: DriveCompressionOptions[],
+  // asked before every entry: true = do not start it nor anything after it (Stop button)
+  shouldStop: () => boolean = () => false,
+) {
   for (let i = 0; i < options.length; i++) {
+    if (shouldStop()) break;
+
     const option = options[i];
 
     // Set up temporary listeners for this specific job index

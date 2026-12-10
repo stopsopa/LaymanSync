@@ -15,12 +15,16 @@ type LogicComponentProps = {
   // called before every change of the list of entries, results of the previous run are dropped then
   onConfigMutated: () => void;
   onStart: () => void;
+  // kills the running rclone, entries after it are not started
+  onStop: () => void;
+  isStopping: boolean;
   onReset: () => void;
 };
 
 import { useConfigManager } from "../tools/ConfigManager";
 import RowCRUDComponent from "./RowCRUDComponent";
 import { Tip, tipTarget, useTipId } from "./Tip";
+import { DANGER_BUTTON } from "./StartConfirmation";
 
 const LogicComponent: FC<LogicComponentProps> = ({
   toConfig: _toConfig,
@@ -32,6 +36,8 @@ const LogicComponent: FC<LogicComponentProps> = ({
   problemsCount,
   onConfigMutated,
   onStart,
+  onStop,
+  isStopping,
   onReset,
 }) => {
   const { path, data, setConfig: writeConfig } = useConfigManager();
@@ -41,6 +47,7 @@ const LogicComponent: FC<LogicComponentProps> = ({
 
   const tipReset = useTipId();
   const tipStart = useTipId();
+  const tipStop = useTipId();
 
   const startDisabled = isSyncing || data.length === 0 || !canStart;
 
@@ -157,6 +164,25 @@ const LogicComponent: FC<LogicComponentProps> = ({
           Clears all sync progress, logs, and status from the previous run to allow a fresh start or new changes. It
           also re-evaluates whether source and target folders exist.
         </Tip>
+
+        {isSyncing && (
+          <>
+            <span {...tipTarget(tipStop)} style={{ display: "inline-block" }}>
+              <button
+                type="button"
+                onClick={onStop}
+                disabled={isStopping}
+                style={{ ...DANGER_BUTTON, minWidth: "100px" }}
+              >
+                {isStopping ? "Stopping..." : "Stop"}
+              </button>
+            </span>
+            <Tip id={tipStop}>
+              Stops the entry which is running now (rclone is terminated, files already copied stay) and does not start
+              the entries after it.
+            </Tip>
+          </>
+        )}
 
         <span {...tipTarget(tipStart)} style={{ display: "inline-block" }}>
           <button type="button" onClick={onStart} disabled={startDisabled} style={{ minWidth: "140px" }}>

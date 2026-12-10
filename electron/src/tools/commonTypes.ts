@@ -20,4 +20,6 @@ export type DriveCompressionOptions = {
   progressEvent?: (data: ProgressData) => void;
   log?: (line: string) => void;
   end: (error: string | null, duration: string) => void;
+  // optional: abort() of its controller kills the rclone process, end() is then called with the abort error
+  signal?: AbortSignal;
 } & MainTypes;

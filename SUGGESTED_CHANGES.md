@@ -16,11 +16,11 @@ Process layout: `electron/src/main/main.ts` (window + IPC), `electron/src/preloa
 
 - Items are listed **in the order I recommend addressing them**: data-loss and crash bugs first (small, isolated fixes), then safety of destructive runs, then correctness of progress/logs, then hardening, then cleanup and docs.
 - IDs (`SC-01` ...) are stable. Do not renumber when items are solved.
-- Items that are solved or put aside are moved (table row + full section) to [SUGGESTED_CHANGES_DONE.md](SUGGESTED_CHANGES_DONE.md). Moved so far: SC-01, SC-02, SC-03, SC-04, SC-05.
+- Items that are solved or put aside are moved (table row + full section) to [SUGGESTED_CHANGES_DONE.md](SUGGESTED_CHANGES_DONE.md). Moved so far: SC-01, SC-02, SC-03, SC-04, SC-05, SC-06.
 - "Frozen dir" means the fix touches `electron/src/tools`, which `PLAN.md` says must not be modified. Those items need your explicit go-ahead.
 - "Verified" column: **run** = reproduced by executing code, **read** = found by reading the code, not executed.
 
-Current baseline (updated 2026-12-10 after SC-01 .. SC-05):
+Current baseline (updated 2026-12-10 after SC-01 .. SC-06):
 
 - Unit tests: `/bin/bash ts.sh --test` -> 44 pass, 0 fail.
 - Lint: `cd electron && npx eslint .` -> 43 errors, 1 warning (not run in CI; was 49 / 2 at analysis time).
@@ -30,7 +30,6 @@ Current baseline (updated 2026-12-10 after SC-01 .. SC-05):
 
 | # | ID | Title | Severity | Effort | Verified | Frozen dir | Short description |
 |---|----|-------|----------|--------|----------|------------|-------------------|
-| 6 | [SC-06](#sc-06) | rclone cannot be stopped and survives closing the app | High | M | read | yes | No Stop button; closing the window leaves rclone running in the background and main can throw on a destroyed window. |
 | 7 | [SC-07](#sc-07) | Progress bar and logs freeze during large files | High | M | run | yes | With `-P` rclone prints stats without newlines, so nothing reaches the UI until a file finishes. |
 | 8 | [SC-08](#sc-08) | Logs grow without limit and slow the UI | Medium | S | read | no | Whole log array is copied on every chunk and rendered as one string; main keeps all logs too. |
 | 9 | [SC-09](#sc-09) | Errors are shown in developer language, no batch summary | Medium | M | read | no | Messages like `generateRcloneParams.ts error: ENOENT...`; only exit code 7 is translated; "Execute" shows a tick even when rows failed. |
@@ -50,32 +49,6 @@ Effort: S = under an hour, M = a few hours.
 ---
 
 ## Detailed descriptions
-
-<a id="sc-06"></a>
-### SC-06 - rclone cannot be stopped and survives closing the app
-
-**Severity:** High | **Where:** `electron/src/tools/driveCompression.ts:83` (frozen dir), `electron/src/main/main.ts:69-71, 184-286`, `electron/src/renderer/tools/driveCompressionMultiple.ts`
-
-**Problem.**
-
-- There is no Stop/Cancel. A wrong target or a multi-hour job can only be ended by quitting.
-- Quitting does not end it either: `window-all-closed` calls `app.quit()`, but the spawned rclone is an independent child and keeps running with no UI. With delete enabled that is a deletion job the user believes was cancelled.
-- If only the window is destroyed while a job runs, the `event.sender.send(...)` calls in `main.ts:212-228` throw "Object has been destroyed" inside the rclone callbacks.
-- The renderer loop would also continue with the next entries after one is killed.
-
-**Fix.** Needs one small, backwards-compatible change in the frozen dir.
-
-1. `electron/src/tools/commonTypes.ts`: add `signal?: AbortSignal` to `DriveCompressionOptions`.
-2. `electron/src/tools/driveCompression.ts:83`: `const child = spawn(mainExec, args, { signal: options.signal });`. Node kills the child on abort and emits `error` (AbortError), which the existing handler at line 117 already turns into `end(err.message, duration)`. Guard against `end` being called twice (both `error` and `close` fire) with a local `let ended = false`.
-3. `main.ts`: keep `let currentAbort: AbortController | null`; create it in `sync:start`, pass `signal`, clear it in a `finally`. Add `ipcMain.on("sync:stop", () => currentAbort?.abort())`. Reject a second `sync:start` while one is running.
-4. `main.ts`: wrap sends in a helper `const send = (ch, payload) => { if (!event.sender.isDestroyed()) event.sender.send(ch, payload); }`.
-5. `main.ts`: `app.on("before-quit", () => currentAbort?.abort())`. Also handle the window `close` event: if a job is running, show `dialog.showMessageBoxSync` ("A sync is running. Stop it and quit?") and `preventDefault()` on "Keep running".
-6. Renderer: add `stopSync` to preload, a "Stop" button in `LogicComponent` (shown while `isSyncing`), and an `aborted` flag in `renderer/tools/driveCompressionMultiple.ts` so the loop breaks instead of starting the next entry. Rows that never started should end as "SKIPPED", not stay "WAITING".
-7. Translate the abort error to "Stopped by user" in the row.
-
-**Verify.** Start a large copy, press Stop: the row ends as "Stopped by user", `pgrep rclone` prints nothing, later rows are not started. Start again and quit with Cmd+Q: prompt appears, and after confirming `pgrep rclone` prints nothing.
-
----
 
 <a id="sc-07"></a>
 ### SC-07 - Progress bar and logs freeze during large files
