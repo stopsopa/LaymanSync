@@ -10,6 +10,7 @@ Status: **solved** = implemented, **put aside** = deliberately not done (reason 
 | [SC-02](#sc-02) | Config file content is never validated | solved | 2026-12-09 | Critical | Any `.json` that was not an array of entries crashed the app permanently and a foreign JSON file could be overwritten. |
 | [SC-03](#sc-03) | Row results stick to the wrong rows after editing | solved | 2026-12-10 | High | Results of a run were keyed by position; add, remove or reorder after a run showed them on the wrong entry. |
 | [SC-04](#sc-04) | No pre-flight validation before Start | solved | 2026-12-10 | High | Start was enabled with empty rows, missing folders, identical or overlapping source/target. |
+| [SC-05](#sc-05) | No confirmation before a destructive (delete) run | solved | 2026-12-10 | High | `rclone sync` jobs started with one click; the only warning was a hover popover. |
 
 ---
 
@@ -200,3 +201,38 @@ For a backup tool aimed at non-technical users, a run that half-fails is worse t
 - Not run: the manual checks in the app (entry with empty destination: Start disabled and the card says why; source `/a/b` with destination `/a`: blocked).
 
 **Left open.** Warnings are only shown in the cards. The confirmation before a run with delete, where they should be repeated, is SC-05.
+
+---
+
+<a id="sc-05"></a>
+### SC-05 - No confirmation before a destructive (delete) run
+
+**Status:** solved (2026-12-10) | **Severity:** High | **Where:** `electron/src/renderer/components/Wizard.tsx:53`, `electron/src/renderer/components/RowCRUDComponent.tsx:404-462`, existing `ConfirmationModal.tsx`
+
+**Problem.** "Enable Destructive Delete" turns the entry into `rclone sync`, which deletes everything in the target that is not in the source. The only explanation is a hover popover, and Start launches all entries immediately. `PLAN.md` asked for "proper warnings if sync mode will be selected"; removing a config row needs a confirmation today, deleting real files does not.
+
+**Fix.** In `Wizard.tsx`, when Start is clicked and at least one entry has `delete: true` (or preflight from SC-04 returned warnings), open the existing `ConfirmationModal` (`type="delete"`) instead of starting:
+
+- title: "Start sync with delete enabled?"
+- message: "Files in the destination that do not exist in the source will be permanently deleted for these entries:"
+- items: one line per destructive entry, `source -> target`, plus any preflight warnings
+- confirmLabel: "Start", cancelLabel: "Cancel"
+
+Start the batch only from `onConfirm`. Also make the label on the button reflect the content: "Start Copy" when no entry deletes, "Start Sync" otherwise.
+
+**Verify.** One entry with delete ticked: Start opens the modal listing that entry; Cancel leaves everything idle.
+
+**What was done.** Not with the existing `ConfirmationModal`, as proposed above, but (on request) with the modal of the `popover-react-modal-dialog` skill.
+
+- `electron/src/renderer/components/popover/`: `PopoverModal.tsx`, `modal.js`, `modal.d.ts` copied unchanged from the skill (the directory is ignored by ESLint, it is third party code).
+- New `StartConfirmation.tsx` + `StartConfirmation.css`: dialog "Run in destructive (delete) mode?" listing every entry with delete (number, source, destination) and, under each, its pre-flight warnings from SC-04. Buttons: No (has the focus when the dialog opens) and Yes (red). Esc and the x also mean No; a click on the backdrop does not close it.
+- `Wizard.tsx`: the Start button calls `requestStart()`: fresh pre-flight, then the dialog when at least one entry has delete enabled, otherwise the batch starts right away. The batch with delete starts only from the Yes button of the dialog.
+- `LogicComponent.tsx`: the button reads "Start Copy" when no entry deletes and "Start Sync" otherwise.
+
+**Verification.**
+
+- Run: typecheck, `vite build`, unit tests 44 pass, ESLint 43 errors (unchanged).
+- Run in the real app (a separate instance on temporary folders, driven by a script, 2026-12-10, with the first labels Cancel / Start): Start opens the dialog listing the entry; Cancel closes it and the extra file in the destination stays; Start again and confirm: the row finishes, the file from the source is copied and the extra file is deleted.
+- Not run again after the buttons were renamed to No / Yes and the focus was moved to No.
+
+**Left open.** `ConfirmationModal` is still used for removing an entry (`RowCRUDComponent.tsx`), so the app has two looks of dialogs now.

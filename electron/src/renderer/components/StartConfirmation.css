@@ -1,0 +1,44 @@
+/* content of the "start with delete enabled?" dialog (StartConfirmation.tsx) */
+.start-confirmation {
+  --modal-title-color: #d13212;
+}
+
+.start-confirmation p {
+  margin: 0 0 12px 0;
+  line-height: 1.5;
+}
+
+.start-confirmation ul {
+  margin: 0 0 16px 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.start-confirmation-entry {
+  padding: 8px 10px;
+  border: 1px solid #f5c2c7;
+  border-left: 4px solid #d13212;
+  border-radius: 4px;
+  background: #fff8f8;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.start-confirmation-entry code {
+  font-size: 0.82rem;
+}
+
+.start-confirmation-entry .start-confirmation-label {
+  display: inline-block;
+  min-width: 5.5em;
+  color: #666;
+}
+
+.start-confirmation-warning {
+  margin-top: 4px;
+  color: #b35c00;
+  font-weight: 600;
+}

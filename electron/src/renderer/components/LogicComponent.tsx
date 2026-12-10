@@ -35,6 +35,9 @@ const LogicComponent: FC<LogicComponentProps> = ({
 }) => {
   const { path, data, setConfig: writeConfig } = useConfigManager();
 
+  // rclone copy for everything, or rclone sync (= with delete) for at least one entry
+  const startLabel = data.some((o) => o.delete) ? "Start Sync" : "Start Copy";
+
   const startDisabled = isSyncing || data.length === 0 || !canStart;
 
   const setConfig = (newData: MainOptionalTypes[]) => {
@@ -223,7 +226,7 @@ const LogicComponent: FC<LogicComponentProps> = ({
               cursor: startDisabled ? "not-allowed" : "pointer",
             }}
           >
-            {isSyncing ? "Syncing..." : "Start Sync"}
+            {isSyncing ? "Syncing..." : startLabel}
           </button>
         </div>
       </div>

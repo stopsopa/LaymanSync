@@ -16,11 +16,11 @@ Process layout: `electron/src/main/main.ts` (window + IPC), `electron/src/preloa
 
 - Items are listed **in the order I recommend addressing them**: data-loss and crash bugs first (small, isolated fixes), then safety of destructive runs, then correctness of progress/logs, then hardening, then cleanup and docs.
 - IDs (`SC-01` ...) are stable. Do not renumber when items are solved.
-- Items that are solved or put aside are moved (table row + full section) to [SUGGESTED_CHANGES_DONE.md](SUGGESTED_CHANGES_DONE.md). Moved so far: SC-01, SC-02, SC-03, SC-04.
+- Items that are solved or put aside are moved (table row + full section) to [SUGGESTED_CHANGES_DONE.md](SUGGESTED_CHANGES_DONE.md). Moved so far: SC-01, SC-02, SC-03, SC-04, SC-05.
 - "Frozen dir" means the fix touches `electron/src/tools`, which `PLAN.md` says must not be modified. Those items need your explicit go-ahead.
 - "Verified" column: **run** = reproduced by executing code, **read** = found by reading the code, not executed.
 
-Current baseline (updated 2026-12-10 after SC-01 .. SC-04):
+Current baseline (updated 2026-12-10 after SC-01 .. SC-05):
 
 - Unit tests: `/bin/bash ts.sh --test` -> 44 pass, 0 fail.
 - Lint: `cd electron && npx eslint .` -> 43 errors, 1 warning (not run in CI; was 49 / 2 at analysis time).
@@ -30,7 +30,6 @@ Current baseline (updated 2026-12-10 after SC-01 .. SC-04):
 
 | # | ID | Title | Severity | Effort | Verified | Frozen dir | Short description |
 |---|----|-------|----------|--------|----------|------------|-------------------|
-| 5 | [SC-05](#sc-05) | No confirmation before a destructive (delete) run | High | S | read | no | `rclone sync` jobs start with one click; the only warning is a hover popover. |
 | 6 | [SC-06](#sc-06) | rclone cannot be stopped and survives closing the app | High | M | read | yes | No Stop button; closing the window leaves rclone running in the background and main can throw on a destroyed window. |
 | 7 | [SC-07](#sc-07) | Progress bar and logs freeze during large files | High | M | run | yes | With `-P` rclone prints stats without newlines, so nothing reaches the UI until a file finishes. |
 | 8 | [SC-08](#sc-08) | Logs grow without limit and slow the UI | Medium | S | read | no | Whole log array is copied on every chunk and rendered as one string; main keeps all logs too. |
@@ -51,26 +50,6 @@ Effort: S = under an hour, M = a few hours.
 ---
 
 ## Detailed descriptions
-
-<a id="sc-05"></a>
-### SC-05 - No confirmation before a destructive (delete) run
-
-**Severity:** High | **Where:** `electron/src/renderer/components/Wizard.tsx:53`, `electron/src/renderer/components/RowCRUDComponent.tsx:404-462`, existing `ConfirmationModal.tsx`
-
-**Problem.** "Enable Destructive Delete" turns the entry into `rclone sync`, which deletes everything in the target that is not in the source. The only explanation is a hover popover, and Start launches all entries immediately. `PLAN.md` asked for "proper warnings if sync mode will be selected"; removing a config row needs a confirmation today, deleting real files does not.
-
-**Fix.** In `Wizard.tsx`, when Start is clicked and at least one entry has `delete: true` (or preflight from SC-04 returned warnings), open the existing `ConfirmationModal` (`type="delete"`) instead of starting:
-
-- title: "Start sync with delete enabled?"
-- message: "Files in the destination that do not exist in the source will be permanently deleted for these entries:"
-- items: one line per destructive entry, `source -> target`, plus any preflight warnings
-- confirmLabel: "Start", cancelLabel: "Cancel"
-
-Start the batch only from `onConfirm`. Also make the label on the button reflect the content: "Start Copy" when no entry deletes, "Start Sync" otherwise.
-
-**Verify.** One entry with delete ticked: Start opens the modal listing that entry; Cancel leaves everything idle.
-
----
 
 <a id="sc-06"></a>
 ### SC-06 - rclone cannot be stopped and survives closing the app

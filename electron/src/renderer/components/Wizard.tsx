@@ -6,6 +6,7 @@ import clsx from "clsx";
 import { useConfigManager } from "../tools/ConfigManager";
 import type { MainTypes, ProgressData, DriveCompressionOptions } from "../../tools/commonTypes";
 import driveCompressionMultiple from "../tools/driveCompressionMultiple";
+import StartConfirmation, { type DestructiveEntry } from "./StartConfirmation";
 
 export type RowStatus = "waiting" | "running" | "done" | "error";
 
@@ -38,9 +39,9 @@ function Wizard() {
 
   /**
    * Existence icons + pre-flight checks (SC-04) of all entries.
-   * Returns true when no entry has a problem (= the batch can be started).
+   * Returns the checks when no entry has a problem (= the batch can be started), otherwise null.
    */
-  const validateDirectories = useCallback(async (): Promise<boolean> => {
+  const validateDirectories = useCallback(async (): Promise<Record<number, RowPreflight> | null> => {
     const request = ++validationRequest.current;
     const api = window.electronAPI;
 
@@ -52,16 +53,19 @@ function Wizard() {
     );
     const checks = await api.preflight(config.map((o) => ({ source: o.source, target: o.target, delete: o.delete })));
 
-    const ok = checks.every((c) => c.problems.length === 0);
+    const byIndex: Record<number, RowPreflight> = Object.fromEntries(
+      checks.map((c) => [c.index, { problems: c.problems, warnings: c.warnings }]),
+    );
+    const result = checks.every((c) => c.problems.length === 0) ? byIndex : null;
 
     // a newer validation was started in the meantime (config edited again) - its answer wins
-    if (request !== validationRequest.current) return ok;
+    if (request !== validationRequest.current) return result;
 
     setDirExistence(Object.fromEntries(existence.map((e, i) => [i, e])));
-    setPreflight(Object.fromEntries(checks.map((c) => [c.index, { problems: c.problems, warnings: c.warnings }])));
+    setPreflight(byIndex);
     setPreflightReady(true);
 
-    return ok;
+    return result;
   }, [config]);
 
   // Validate on mount and whenever config changes (this covers "Add New Entry" and editing)
@@ -94,12 +98,37 @@ function Wizard() {
     }
   }
 
-  const startSync = async () => {
-    if (isSyncing || !configUsable) return;
+  // SC-05: entries with delete enabled, listed in the confirmation dialog. The list is kept
+  // after the dialog is closed, so its content does not disappear during the closing animation.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmEntries, setConfirmEntries] = useState<DestructiveEntry[]>([]);
+
+  // Start button: checks first, then the confirmation when anything is going to be deleted
+  const requestStart = async () => {
+    if (isSyncing || confirmOpen || !configUsable) return;
 
     // Validate directories before starting - nothing is started when any entry has a problem
     // (the problems are shown in the cards)
-    if (!(await validateDirectories())) return;
+    const checks = await validateDirectories();
+    if (!checks) return;
+
+    const destructive: DestructiveEntry[] = config.flatMap((o, index) =>
+      o.delete
+        ? [{ index, source: o.source || "", target: o.target || "", warnings: checks[index]?.warnings || [] }]
+        : [],
+    );
+
+    if (destructive.length === 0) {
+      startSync();
+      return;
+    }
+
+    setConfirmEntries(destructive);
+    setConfirmOpen(true);
+  };
+
+  const startSync = async () => {
+    if (isSyncing || !configUsable) return;
 
     setIsSyncing(true);
     setIsFinished(false);
@@ -223,12 +252,22 @@ function Wizard() {
               canStart={preflightReady && problemsCount === 0}
               problemsCount={problemsCount}
               onConfigMutated={clearResults}
-              onStart={startSync}
+              onStart={requestStart}
               onReset={resetSync}
             />
           )}
         </div>
       </div>
+
+      <StartConfirmation
+        open={confirmOpen}
+        entries={confirmEntries}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={() => {
+          setConfirmOpen(false);
+          startSync();
+        }}
+      />
     </div>
   );
 }
