@@ -13,6 +13,7 @@ Status: **solved** = implemented, **put aside** = deliberately not done (reason 
 | [SC-05](#sc-05) | No confirmation before a destructive (delete) run | solved | 2026-12-10 | High | `rclone sync` jobs started with one click; the only warning was a hover popover. |
 | [SC-06](#sc-06) | rclone cannot be stopped and survives closing the app | solved | 2026-12-10 | High | No Stop button; closing the window left rclone running in the background and main could throw on a destroyed window. |
 | [SC-07](#sc-07) | Progress bar and logs freeze during large files | solved | 2026-12-10 | High | With `-P` rclone printed stats without newlines, so nothing reached the UI until a file finished. |
+| [SC-08](#sc-08) | Logs grow without limit and slow the UI | solved | 2026-12-10 | Medium | Whole log array was copied on every chunk and rendered as one string; main kept all logs too. |
 
 ---
 
@@ -346,3 +347,64 @@ One complete line per second, on stderr.
 
 - On one APFS volume rclone "clones" a file instantly (server-side copy) whatever the limit is, so there is nothing to see. The scenario sets `RCLONE_LOCAL_NO_CLONE=true` and `BWLIMIT=6M` for its run. In real use this means: a copy inside one volume shows 0% and then FINISHED, which is correct.
 - Not done (item 5 above, known limitation): the percentage can go down while rclone is still discovering files.
+
+---
+
+<a id="sc-08"></a>
+### SC-08 - Logs grow without limit and slow the UI
+
+**Status:** solved (2026-12-10) | **Severity:** Medium | **Where:** `electron/src/renderer/components/Wizard.tsx:86-95`, `electron/src/renderer/components/RowCRUDComponent.tsx:40-44, 593, 627-628`, `electron/src/main/main.ts:187, 216, 274-276`
+
+**Problem.**
+
+- Every log chunk does `logs: [...prev.logs, line]` (full copy) and re-renders `logs.join("\n")` into one `<pre>`. With `-v` rclone logs each file, so a 100k-file backup makes the UI progressively slower (quadratic copying, one huge text node, forced scroll on every update).
+- Logs are auto-expanded for every running row, so the cost is always paid.
+- `LogBufferer` joins up to 100 ms of output into one string, so the "(N)" counter in "Show Logs (N)" counts chunks, not lines.
+- `main.ts:187` `accumulatedLogs` keeps every chunk for the whole job only to show the last 10 on error.
+
+**Fix.**
+
+1. In `Wizard.tsx` `log:` split the chunk into lines and cap: `const next = [...prevLogs, ...line.split("\n")]; logs: next.length > MAX ? next.slice(-MAX) : next` with `MAX = 2000`. Show "showing last 2000 lines" above the `<pre>` when truncated.
+2. `main.ts`: keep a ring of the last 10-20 lines (`push` then `shift` when longer), not the full history.
+3. Optional: a "Save full log..." action that writes the complete rclone output to a file chosen by the user; write it from main as a stream (`fs.createWriteStream`) so nothing is held in memory.
+4. Optional: do not auto-expand logs on `running`, only on `error`.
+
+**Verify.** Sync a tree with tens of thousands of small files: memory of the renderer stays flat and scrolling stays responsive.
+
+**Options which were considered** (discussed before the work, 2026-12-10):
+
+| # | Option | Decision |
+|---|--------|----------|
+| 1 | Cap the log: keep only the last N lines per entry | **done** |
+| 2 | Do not go through React state on every chunk: keep lines outside of React, write the text straight to the DOM a few times per second | **done** |
+| 3 | Do not render logs nobody looks at (expand only on error / on click) | not done - logs still open by themselves when an entry runs, but nothing is rendered while they are collapsed |
+| 4 | Virtualised list (only visible lines in the DOM) | not done - not needed with a cap of 2000 lines; it would also fight with line wrapping |
+| 5 | Full log to a file, the app shows only the tail, "Open full log" | not done - **open question**, see below |
+| 6 | Fewer lines at the source (rclone without `-v`) | not done - frozen dir, and the per-file trail would be lost |
+| 7 | Canvas / terminal emulator (xterm.js) | not done - heavy dependency for a status log; selection, copy and search would depend on the library |
+
+**What was done.**
+
+1. New `electron/src/renderer/tools/logStore.ts` (pure, unit tested): one store for the logs of all entries, outside of React state. `append(index, chunk)` splits the chunk into lines, keeps the last `MAX_LINES = 2000` per entry and counts the dropped ones. Trimming is done with a slack of 10% so a big array is not spliced on every line. `subscribe(index, listener)`, `get`, `total`, `clear`.
+2. New `electron/src/renderer/components/LogView.tsx`:
+   - `LogView` subscribes to the store and writes the text to the DOM itself (`textContent`), at most every 250 ms, however many chunks arrived. When lines were dropped the first line says so: `... N older lines are not shown (the last 2000 are kept) ...`.
+   - It follows the end of the log only while the user is at the bottom. Scrolling up to read no longer gets pulled back down on every update (before: forced scroll on every chunk).
+   - `LogCount` is the number next to "Show Logs": all lines the entry produced, refreshed at most twice per second. Before it counted chunks, not lines.
+3. `Wizard.tsx`: `RowState` has no `logs` any more. The `log` callback appends to the store and changes React state only once per entry (when its status becomes "running"), not on every chunk. The store is cleared on Start, on Reset and when the list of entries is edited.
+4. `RowCRUDComponent.tsx` renders `<LogView>` / `<LogCount>`, the forced auto-scroll effect is gone.
+5. `main.ts`: only the last 20 lines are kept for the context of an error (before: every chunk of the whole job).
+
+Result: memory per entry is bounded (2000 lines), a chunk of the log causes no React render, and the cost of a repaint does not grow with the length of the run.
+
+**Found on the way: a race at the start of the app** (not part of this item, fixed with it). The repeated end to end runs failed about once in three: all folders of the entries marked as missing (red cross) although they exist, and Start "finishing" at once with nothing done. Cause: `useConfigManager` subscribed to the config in `useEffect`, so a change between the first render and the subscription was missed for good. The last config path is restored asynchronously right after the start, which sometimes fell exactly there: `Wizard` then kept the empty config of its first render while the path was already set. Fix in `ConfigManager.ts`: the hook uses `useSyncExternalStore` with a version counter. After it: six full runs in a row passed.
+
+**Verification.**
+
+- Unit tests: `logStore.test.ts` (6 tests: split of chunks, cap + dropped count, never much over the limit, one huge chunk, listeners, clear). `/bin/bash ts.sh --test` -> 55 pass.
+- End to end, new scenario "log: only the last 2000 lines are kept and shown": 3000 files copied in the real app, the log has the notice + exactly 2000 lines, the counter shows 3002 and dropped + kept = counter.
+- `xx e2e`: 46 checks in 8 scenarios, six runs in a row.
+- Not measured: memory and speed on a really big run (100k files). The design bounds them, but no numbers were taken.
+
+**Open question (option 5).** The lines before the last 2000 are gone, also for an entry which failed. If the complete log should be kept: write it to a file per run from main as a stream and add "Open full log". Not done because it needs a decision where the files live and when they are removed.
+
+**Left open from the list above.** `LogBufferer` (frozen dir) still joins up to 100 ms of output into one chunk; harmless now, the store splits it again.

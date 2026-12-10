@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { MainOptionalTypes } from "../../tools/commonTypes";
 import { validateConfig, type ConfigLoad } from "./validateConfig";
 
@@ -41,14 +41,20 @@ class ConfigManager {
    * @param listener Callback function
    * @returns Unsubscribe function
    */
-  subscribe(listener: () => void): () => void {
+  subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
     };
-  }
+  };
+
+  // incremented on every change (path or data): what React compares to know that it has to render again
+  private version = 0;
+
+  getVersion = (): number => this.version;
 
   private notify(): void {
+    this.version++;
     this.listeners.forEach((listener) => listener());
   }
 
@@ -145,16 +151,12 @@ export const configManager = new ConfigManager();
  * when either changes.
  */
 export function useConfigManager() {
-  // Use a counter or timestamp to trigger re-renders since the actual
-  // data might be complex or managed externally.
-  const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    // Subscribe to the singleton's notify events
-    return configManager.subscribe(() => {
-      setTick((t) => t + 1);
-    });
-  }, []);
+  // useSyncExternalStore, not useState + subscribe in useEffect: with the latter a change which happened
+  // between the first render and the moment the effect subscribed was missed for good. The last config
+  // path is restored asynchronously right after the start, so it did happen: this hook kept the empty
+  // config of the first render while the path was already set (all folders marked as missing, Start
+  // finishing at once with nothing done).
+  const tick = useSyncExternalStore(configManager.subscribe, configManager.getVersion);
 
   const setPath = useCallback((path: string | null) => {
     configManager.setPath(path);

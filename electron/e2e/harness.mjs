@@ -256,13 +256,46 @@ async function scenarios() {
       const between = [...percents].filter((p) => p > 0 && p < 100);
       check(between.length >= 2, `progress was reported while the file was being copied (${[...percents].join("%, ")}%)`, [...percents]);
       equal(fs.statSync(path.join(dst, "big.bin")).size, 24 * 1024 * 1024, "the file is copied completely");
-      const log = await js(`document.querySelector('.config-item-card pre').innerText`);
+      // The log is repainted by a timer (at most every 250 ms, LogView.tsx) and Chromium slows timers
+      // of a window which is not in front down to one per second: wait for it, not a fixed time
+      const readLog = () => js(`document.querySelector('.config-item-card pre').innerText`);
+      const log = await waitFor("log has the line of the copied file", async () => {
+        const text = await readLog();
+        return text.includes("big.bin: Copied") ? text : null;
+      }).catch(readLog);
       check(log.includes("big.bin: Copied"), "log has the line of the copied file", log);
       check(!/ \/ 24 MiB, /.test(log), "log has no once-per-second stats lines", log);
     } finally {
       delete process.env.BWLIMIT;
       delete process.env.RCLONE_LOCAL_NO_CLONE;
     }
+  });
+
+  await scenario("log: only the last 2000 lines are kept and shown (SC-08)", async () => {
+    const many = mkdir("many");
+    for (let f = 0; f < 3000; f++) fs.writeFileSync(path.join(many, `f${String(f).padStart(4, "0")}.txt`), "x");
+    const dst = mkdir("many-dst");
+    await openConfig([{ source: many, target: dst }]);
+    await click(START);
+    await waitFor("finished", async () => /^FINISHED/.test((await labels())[0] || ""), 40000);
+    equal(countFiles(dst), 3000, "all 3000 files are copied");
+    // Log and counter are repainted by timers (250 ms / 500 ms), which Chromium slows down to one per second
+    // for a window which is not in front: wait until both settled on the same number, not a fixed time
+    const NOTICE = /^\.\.\. (\d+) older lines are not shown \(the last 2000 are kept\) \.\.\.$/;
+    const read = async () => {
+      const lines = (await js(`document.querySelector('.config-item-card pre').innerText`)).split("\n");
+      const counter = Number(await js(`(document.body.innerText.match(/Hide Logs \\((\\d+)\\)/) || [])[1]`));
+      const notice = lines[0].match(NOTICE);
+      return { lines, counter, notice, settled: !!notice && Number(notice[1]) + 2000 === counter };
+    };
+    const seen = await waitFor("log and counter settled", async () => {
+      const now = await read();
+      return now.settled ? now : null;
+    }).catch(read);
+    check(!!seen.notice, "first line says how many older lines are not shown", seen.lines[0]);
+    equal(seen.lines.length, 2001, "the log has the notice + 2000 lines");
+    check(seen.counter > 3000, `the counter shows all lines the entry produced (${seen.counter})`, seen.counter);
+    check(seen.settled, "dropped + kept = all lines", { notice: seen.lines[0], counter: seen.counter });
   });
 
   // source of the two scenarios below: many small files, so the copy takes a few seconds
@@ -331,6 +364,12 @@ app.on("browser-window-created", (_event, window) => {
   if (started) return;
   started = true;
   win = window;
+  // errors of the renderer (uncaught exceptions, rejected promises) land in the report of the running scenario
+  win.webContents.on("console-message", (event) => {
+    if (event.level !== "error") return;
+    const target = current || report;
+    (target.console ||= []).push(String(event.message).slice(0, 1000));
+  });
   win.webContents.once("did-finish-load", async () => {
     try {
       await scenarios();

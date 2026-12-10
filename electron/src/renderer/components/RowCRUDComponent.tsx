@@ -5,6 +5,7 @@ import DropzoneDirectory from "./DropzoneDirectory";
 import { Modal } from "./popover/PopoverModal.tsx";
 import { DANGER_BUTTON } from "./StartConfirmation";
 import { Tip, tipTarget, useTipId } from "./Tip";
+import { LogView, LogCount } from "./LogView";
 import type { RowState, RowPreflight } from "./Wizard";
 
 // Dedicated drag type for row reordering, so the card ignores every other kind of drag (files, folders, text)
@@ -47,13 +48,6 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
   const cardRef = useRef<HTMLDivElement>(null);
   const [logHeight, setLogHeight] = useState(160);
   const isResizingRef = useRef(false);
-
-  // Auto-scroll logs to bottom
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [state?.logs]);
 
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
@@ -503,7 +497,7 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
           style={{ gap: "4px", fontSize: "12px", lineHeight: "24px", padding: "0 8px" }}
         >
           {isLogsExpanded ? "▼ Hide Logs" : "▶ Show Logs"}
-          {state?.logs && state.logs.length > 0 && ` (${state.logs.length})`}
+          <LogCount index={index} />
         </button>
       </div>
 
@@ -537,11 +531,11 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
               lineHeight: "1.4",
             }}
           >
-            {state?.logs && state.logs.length > 0
-              ? state.logs.join("\n")
-              : state?.status === "waiting"
-                ? "Waiting in queue..."
-                : "Initializing..."}
+            <LogView
+              index={index}
+              scrollRef={scrollRef}
+              placeholder={!state || state.status === "waiting" ? "Waiting in queue..." : "Initializing..."}
+            />
             {state?.error && (
               <div style={{ color: "#f28b82", marginTop: "8px", fontWeight: "bold" }}>
                 {state.status === "stopped" ? "" : "ERROR: "}

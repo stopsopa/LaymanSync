@@ -6,6 +6,7 @@ import clsx from "clsx";
 import { useConfigManager } from "../tools/ConfigManager";
 import type { MainTypes, ProgressData, DriveCompressionOptions } from "../../tools/commonTypes";
 import driveCompressionMultiple from "../tools/driveCompressionMultiple";
+import { logStore } from "../tools/logStore";
 import StartConfirmation, { type DestructiveEntry } from "./StartConfirmation";
 
 // stopped: killed by the Stop button. skipped: never started, because the batch was stopped before it
@@ -18,7 +19,7 @@ export type RowPreflight = { problems: string[]; warnings: string[] };
 
 export type RowState = {
   progress: ProgressData | null;
-  logs: string[];
+  // the log itself is NOT here: it lives in tools/logStore.ts, outside of React state (SC-08)
   status: RowStatus;
   error?: string | null;
   duration?: string;
@@ -92,6 +93,7 @@ function Wizard() {
   // SC-03: results of the previous run are keyed by position in the list. Once the list is edited
   // (add / remove / reorder / change of an entry) they would show on the wrong entries - drop them.
   const clearResults = useCallback(() => {
+    logStore.clear();
     setRowStates({});
     setIsFinished(false);
   }, []);
@@ -155,10 +157,10 @@ function Wizard() {
     config.forEach((_, i: number) => {
       initialStates[i] = {
         progress: null,
-        logs: [],
         status: "waiting",
       };
     });
+    logStore.clear();
     setRowStates(initialStates);
 
     const options = (config as MainTypes[]).map((o: MainTypes, i: number): DriveCompressionOptions => {
@@ -175,14 +177,12 @@ function Wizard() {
           }));
         },
         log: (line) => {
-          setRowStates((prev) => ({
-            ...prev,
-            [i]: {
-              ...prev[i],
-              logs: [...(prev[i]?.logs || []), line],
-              status: "running",
-            },
-          }));
+          // no React state per chunk of the log: LogView repaints itself from the store
+          logStore.append(i, line);
+          // returns the same object when the row is already running = no render
+          setRowStates((prev) =>
+            prev[i]?.status === "running" ? prev : { ...prev, [i]: { ...prev[i], status: "running" } },
+          );
         },
         end: (error, duration) => {
           setRowStates((prev) => ({
@@ -216,6 +216,7 @@ function Wizard() {
   };
 
   const resetSync = () => {
+    logStore.clear();
     setRowStates({});
     setIsFinished(false);
     validateDirectories();

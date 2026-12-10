@@ -16,13 +16,13 @@ Process layout: `electron/src/main/main.ts` (window + IPC), `electron/src/preloa
 
 - Items are listed **in the order I recommend addressing them**: data-loss and crash bugs first (small, isolated fixes), then safety of destructive runs, then correctness of progress/logs, then hardening, then cleanup and docs.
 - IDs (`SC-01` ...) are stable. Do not renumber when items are solved.
-- Items that are solved or put aside are moved (table row + full section) to [SUGGESTED_CHANGES_DONE.md](SUGGESTED_CHANGES_DONE.md). Moved so far: SC-01, SC-02, SC-03, SC-04, SC-05, SC-06, SC-07.
+- Items that are solved or put aside are moved (table row + full section) to [SUGGESTED_CHANGES_DONE.md](SUGGESTED_CHANGES_DONE.md). Moved so far: SC-01, SC-02, SC-03, SC-04, SC-05, SC-06, SC-07, SC-08.
 - "Frozen dir" means the fix touches `electron/src/tools`, which `PLAN.md` says must not be modified. Those items need your explicit go-ahead.
 - "Verified" column: **run** = reproduced by executing code, **read** = found by reading the code, not executed.
 
-Current baseline (updated 2026-12-10 after SC-01 .. SC-07):
+Current baseline (updated 2026-12-10 after SC-01 .. SC-08):
 
-- Unit tests: `/bin/bash ts.sh --test` -> 49 pass, 0 fail. End to end: `xx e2e` -> 41 checks in 7 scenarios.
+- Unit tests: `/bin/bash ts.sh --test` -> 55 pass, 0 fail. End to end: `xx e2e` -> 46 checks in 8 scenarios.
 - Lint: `cd electron && npx eslint .` -> 43 errors, 1 warning (not run in CI; was 49 / 2 at analysis time).
 - Local `electron/node_modules` is stale (`clsx` is in `package-lock.json` but not installed) - run `/bin/bash electron/install.sh` before building.
 
@@ -30,7 +30,6 @@ Current baseline (updated 2026-12-10 after SC-01 .. SC-07):
 
 | # | ID | Title | Severity | Effort | Verified | Frozen dir | Short description |
 |---|----|-------|----------|--------|----------|------------|-------------------|
-| 8 | [SC-08](#sc-08) | Logs grow without limit and slow the UI | Medium | S | read | no | Whole log array is copied on every chunk and rendered as one string; main keeps all logs too. |
 | 9 | [SC-09](#sc-09) | Errors are shown in developer language, no batch summary | Medium | M | read | no | Messages like `generateRcloneParams.ts error: ENOENT...`; only exit code 7 is translated; "Execute" shows a tick even when rows failed. |
 | 10 | [SC-10](#sc-10) | Config write failures are silent, new config is not created | Medium | S | read | no | A failed write looks like a UI that ignores clicks; "Create New" does not create the file and is forgotten on restart. |
 | 11 | [SC-11](#sc-11) | Windows paths skip validation | Medium | S | read | yes | `C:\...` contains a colon and is treated as an rclone remote, so no checks run on Windows. |
@@ -48,29 +47,6 @@ Effort: S = under an hour, M = a few hours.
 ---
 
 ## Detailed descriptions
-
-<a id="sc-08"></a>
-### SC-08 - Logs grow without limit and slow the UI
-
-**Severity:** Medium | **Where:** `electron/src/renderer/components/Wizard.tsx:86-95`, `electron/src/renderer/components/RowCRUDComponent.tsx:40-44, 593, 627-628`, `electron/src/main/main.ts:187, 216, 274-276`
-
-**Problem.**
-
-- Every log chunk does `logs: [...prev.logs, line]` (full copy) and re-renders `logs.join("\n")` into one `<pre>`. With `-v` rclone logs each file, so a 100k-file backup makes the UI progressively slower (quadratic copying, one huge text node, forced scroll on every update).
-- Logs are auto-expanded for every running row, so the cost is always paid.
-- `LogBufferer` joins up to 100 ms of output into one string, so the "(N)" counter in "Show Logs (N)" counts chunks, not lines.
-- `main.ts:187` `accumulatedLogs` keeps every chunk for the whole job only to show the last 10 on error.
-
-**Fix.**
-
-1. In `Wizard.tsx` `log:` split the chunk into lines and cap: `const next = [...prevLogs, ...line.split("\n")]; logs: next.length > MAX ? next.slice(-MAX) : next` with `MAX = 2000`. Show "showing last 2000 lines" above the `<pre>` when truncated.
-2. `main.ts`: keep a ring of the last 10-20 lines (`push` then `shift` when longer), not the full history.
-3. Optional: a "Save full log..." action that writes the complete rclone output to a file chosen by the user; write it from main as a stream (`fs.createWriteStream`) so nothing is held in memory.
-4. Optional: do not auto-expand logs on `running`, only on `error`.
-
-**Verify.** Sync a tree with tens of thousands of small files: memory of the renderer stays flat and scrolling stays responsive.
-
----
 
 <a id="sc-09"></a>
 ### SC-09 - Errors are shown in developer language, no batch summary

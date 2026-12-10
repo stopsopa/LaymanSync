@@ -237,7 +237,9 @@ app.on("will-quit", () => stopCurrentJob(false));
 ipcMain.on(
   "sync:start",
   async (event, options: { source: string; target: string; deleteMode: boolean; index: number }) => {
-    const accumulatedLogs: string[] = [];
+    // only the last lines, for the context of an error (not the whole output of a job which can run for hours)
+    const RECENT_LINES = 20;
+    const recentLogs: string[] = [];
     const index = options.index;
 
     // the window can be gone while rclone still reports (closing the app during a sync)
@@ -287,7 +289,9 @@ ipcMain.on(
             }
           },
           log: (line) => {
-            accumulatedLogs.push(line);
+            // one chunk = up to 100 ms of output, many lines
+            recentLogs.push(...line.split("\n"));
+            if (recentLogs.length > RECENT_LINES) recentLogs.splice(0, recentLogs.length - RECENT_LINES);
             send("sync:log", { index, line });
           },
           end: (error, duration) => {
@@ -342,8 +346,8 @@ ipcMain.on(
       }
 
       // Append log context for better debugging
-      if (accumulatedLogs.length > 0) {
-        errorMessage += `\n\nRecent Logs:\n${accumulatedLogs.slice(-10).join("\n")}`;
+      if (recentLogs.length > 0) {
+        errorMessage += `\n\nRecent Logs:\n${recentLogs.slice(-10).join("\n")}`;
       }
 
       console.error("Sync operation failed:", errorMessage);
