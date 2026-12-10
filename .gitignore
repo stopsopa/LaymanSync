@@ -28,3 +28,5 @@ log.log
 /structure-gen.json
 /public/
 /__linked/
+
+/electron/e2e/out/

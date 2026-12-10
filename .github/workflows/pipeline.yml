@@ -164,6 +164,59 @@ jobs:
           - **test_complete**: ${{ steps.unit_tests.outputs.test_complete }}
           EOF
 
+  # STEP 1b: End to end tests of the real application (the same as: xx e2e)
+  # macOS runner: the app is started with its window, and download-bins.sh has rclone for darwin and win32 only.
+  # Nothing waits for this job: the gates below stay as they were. It makes the run red when it fails.
+  e2e:
+    name: 🖱️ End to end tests (macOS)
+    needs: test-and-build
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+          cache-dependency-path: electron/package-lock.json
+
+      - name: 📦 Install Dependencies & rclone
+        working-directory: ./electron
+        run: |
+          npm ci
+          /bin/bash download-bins.sh darwin arm64
+
+      # builds the app, starts it and clicks through it on temporary directories: electron/e2e/harness.mjs
+      - name: 🖱️ End to end tests
+        run: /bin/bash electron/e2e/e2e.sh
+
+      - name: 📝 Summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f electron/e2e/out/report.json ]; then
+            node -e '
+              const r = JSON.parse(require("fs").readFileSync("electron/e2e/out/report.json", "utf8"));
+              console.log("### 🖱️ End to end tests\n");
+              for (const s of r.scenarios) {
+                const bad = s.checks.filter((c) => !c.ok).length + (s.error ? 1 : 0);
+                console.log(`- ${bad ? "❌" : "✅"} ${s.name} (${s.checks.length - s.checks.filter((c) => !c.ok).length}/${s.checks.length})`);
+              }
+            ' >> $GITHUB_STEP_SUMMARY
+          else
+            echo "### 🖱️ End to end tests: no report, the application did not start" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      # report.json, stderr of electron and screenshots of failed scenarios
+      - name: 📤 Upload report (only when failed)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: electron/e2e/out/
+          retention-days: 7
+
   # STEP 2a: Test Build (Optional Fork)
   # Gate: Test Approval
   # This job acts as a "Gate" for the Test environment.

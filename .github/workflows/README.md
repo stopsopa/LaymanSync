@@ -7,6 +7,8 @@
       |
       +--> [ 🧪 Tests & Base Build ] (Uploads 'built-code')
                  |
+                 +-- [ 🖱️ End to end tests (macOS) ]   start the real app, click through it (xx e2e)
+                 |
                  +-- [ 🛡️ Test Gate ] (Human Click) --> [ 🍴 Test Build ]
                  |
                  +-- [ 🛡️ QA Gate   ] (Human Click) --> [ 🚧 QA Build ] (Mac/Win binaries, not published)
@@ -18,7 +20,7 @@
       v
 [ Release Build ] (release.yml)
       |
-      +--> [ 🧪 Tests & Build ] --> [ 📝 Create GitHub Release ] --> [ 🏗️ Package x4 ] Official DMG/EXE
+      +--> [ 🧪 Tests & Build ] + [ 🖱️ End to end tests ] --> [ 📝 Create GitHub Release ] --> [ 🏗️ Package x4 ] Official DMG/EXE
                                                                           |
                                                                           +--> [ Deploy Pages ] (deploy-pages.yml)
 

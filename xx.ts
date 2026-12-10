@@ -90,6 +90,13 @@ cat <<EEE
     http://localhost:4286/
     http://localhost:4286/public/download.html
 
+-- TESTS --
+
+  /bin/bash ts.sh --test   unit tests (xx test prints the commands)
+  xx e2e                   end to end tests: builds, starts the real app and clicks through it on temporary
+                           directories (config validation, pre-flight, copy, delete dialog, Stop, quit during a sync)
+                           xx e2e --no-build: without building first. Scenarios: electron/e2e/harness.mjs
+
 -- RELEASE --
 
   xx publish               new tag (patch / minor / major) pushed: github actions build and publish the release
@@ -162,6 +169,14 @@ EEE
 `,
       description: `test`,
       confirm: false,
+    },
+    [`e2e`]: {
+      command: `
+set -e
+
+/bin/bash electron/e2e/e2e.sh "\$@"
+`,
+      description: `end to end tests: build + start the real app + click through it on temporary directories (--no-build: skip the build). A window appears for about half a minute`,
     },
     [`type`]: {
       command: `

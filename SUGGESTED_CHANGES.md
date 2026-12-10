@@ -318,6 +318,8 @@ Related type-safety gap: the `window.electronAPI` interface is declared twice (`
 
 **Problem.** The four test files cover only `electron/src/tools`. The bugs in SC-01, SC-02, SC-03 and SC-04 all sit in untested glue code. `ts.sh --test` already runs any `*.test.ts` with node's runner, so adding tests costs nothing in tooling as long as the logic is in pure functions without `window`/`electron` imports.
 
+**Update 2026-12-10.** End to end tests exist now: `xx e2e` (`electron/e2e/e2e.sh`, scenarios in `electron/e2e/harness.mjs`), also a job in `pipeline.yml` and `release.yml`. They start the real app and cover SC-02 .. SC-06 through the UI. What is left of this item are the unit tests below.
+
 **Fix.** While fixing the items above, extract and test:
 
 - ~~`validateConfig(raw)` (SC-02)~~ - done with SC-02 (`electron/src/renderer/tools/validateConfig.test.ts`).
