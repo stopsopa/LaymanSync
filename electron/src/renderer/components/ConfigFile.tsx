@@ -52,7 +52,7 @@ const ConfigFile: FC<ConfigFileProps> = ({ value, error, onChange, onNext }) => 
       <div className="config-file-section section-bottom">
         <h4 className="config-section-title">Create New Configuration</h4>
         <div className="create-new-action">
-          <button type="button" className="config-action-trigger create-new-button" onClick={handleCreateNew}>
+          <button type="button" onClick={handleCreateNew}>
             <svg className="button-icon" viewBox="0 0 24 24" width="18" height="18" style={{ marginRight: "8px" }}>
               <path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
             </svg>
@@ -78,7 +78,7 @@ const ConfigFile: FC<ConfigFileProps> = ({ value, error, onChange, onNext }) => 
             </div>
           ) : (
             <div className="selected-config-actions">
-              <button type="button" className="aws-button aws-button-primary next-step-button" onClick={onNext}>
+              <button type="button" onClick={onNext}>
                 Next Step (Execute)
               </button>
             </div>

@@ -28,7 +28,7 @@
 
 .custom-dropzone-directory.dragging {
   border-color: var(--aws-orange);
-  background-color: rgba(255, 153, 0, 0.05);
+  background-color: rgba(26, 115, 232, 0.05);
   transform: scale(0.995);
 }
 
@@ -85,13 +85,13 @@
   transform: translateY(-4px);
 }
 .custom-dropzone-directory.has-error {
-  border-color: #d13212;
+  border-color: #d93025;
   background-color: #fdf3f1;
   animation: shake 0.4s ease-in-out;
 }
 
 .dropzone-error-message {
-  color: #d13212;
+  color: #d93025;
   display: flex;
   flex-direction: column;
   align-items: flex-start;

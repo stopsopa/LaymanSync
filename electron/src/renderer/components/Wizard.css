@@ -63,7 +63,7 @@
 .wizard-step.active .wizard-dot {
   border-color: var(--aws-orange);
   color: var(--aws-orange);
-  box-shadow: 0 0 0 4px rgba(255, 153, 0, 0.1);
+  box-shadow: 0 0 0 4px rgba(26, 115, 232, 0.1);
 }
 
 .wizard-step.completed .wizard-dot {
@@ -92,12 +92,12 @@
 
 .wizard-step.disabled .wizard-dot {
   background-color: #fafafa;
-  color: #d5dbdb;
-  border-color: #d5dbdb;
+  color: #dadce0;
+  border-color: #dadce0;
 }
 
 .wizard-step.disabled .wizard-label {
-  color: #d5dbdb;
+  color: #dadce0;
 }
 
 .wizard-content {
@@ -160,12 +160,12 @@
 }
 
 .wizard-button.primary:hover {
-  background-color: #ec7211;
+  background-color: #1765cc;
 }
 
 .wizard-button.primary:disabled {
-  background-color: #f2f3f3;
-  border-color: #eaeded;
+  background-color: #f8f9fa;
+  border-color: #e8eaed;
   color: #95a5a6;
   cursor: not-allowed;
 }

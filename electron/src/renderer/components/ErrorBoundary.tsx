@@ -32,8 +32,8 @@ class ErrorBoundary extends Component<Props, State> {
     const path = configManager.getPath();
 
     return (
-      <div role="alert" style={{ padding: "24px", color: "#16191f" }}>
-        <h3 style={{ color: "#d13212", marginTop: 0 }}>Something went wrong</h3>
+      <div role="alert" style={{ padding: "24px", color: "#202124" }}>
+        <h3 style={{ color: "#d93025", marginTop: 0 }}>Something went wrong</h3>
         <p>The application could not display the current configuration.</p>
         {path && (
           <p>
@@ -54,7 +54,7 @@ class ErrorBoundary extends Component<Props, State> {
         <p style={{ fontSize: "0.9rem", color: "#666" }}>
           "Forget config file" only makes the app stop using this file. The file itself is not modified or deleted.
         </p>
-        <button type="button" className="aws-button aws-button-primary" onClick={this.handleForget}>
+        <button type="button" onClick={this.handleForget}>
           Forget config file
         </button>
       </div>

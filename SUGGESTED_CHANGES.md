@@ -282,6 +282,7 @@ Not referenced by the running app:
 
 - Single-pair UI: `PreviousComponent.tsx`, `DirectorySelector.{tsx,css}`, `DirectoryDisplay.{tsx,css}`, `DeleteModeToggle.{tsx,css}`, `SyncProgress.{tsx,css}`, `LogViewer.{tsx,css}`, `StatusModal.{tsx,css}`
 - WebMCompressor: `FileList.{tsx,css}`, `EditModal.{tsx,css}`, `GlobalSettings.tsx`, `SettingsForm.{tsx,css}`, `CommandModal.{tsx,css}`, `RejectionModal.{tsx,css}`, `renderer/types/index.ts`, `renderer/columnWidths.ts`
+- Since the move to gcp-css and the popover modal (2026-12-10): `ConfirmationModal.{tsx,css}`, the `.aws-button*` and `.modal-*` rules in `index.css`, `.next-step-button` / `.create-new-button` in `ConfigFile.css`, `.wizard-button` in `Wizard.css`
 - Main: `main/bins.ts` (`getRclonePath` is never imported), `main/types.d.ts` (ffmpeg/ffprobe module declarations)
 - Packaging: `electron/setup.json` (ffmpeg settings; listed in `build.files` in `electron/package.json` and in the artifact paths of `pipeline.yml` and `release.yml`), dependencies `@ffmpeg/ffmpeg` and `@ffmpeg/util`
 - Repo: `electron/Gemini_Generated_Image_uz0gi6uz0gi6uz0g.png` (518 KB, unreferenced), root `stream.ts` (scratch script, has type errors), root `yarn.lock` next to `package-lock.json`

@@ -1,6 +1,6 @@
 /* content of the "start with delete enabled?" dialog (StartConfirmation.tsx) */
 .start-confirmation {
-  --modal-title-color: #d13212;
+  --modal-title-color: #d93025;
 }
 
 .start-confirmation p {
@@ -20,7 +20,7 @@
 .start-confirmation-entry {
   padding: 8px 10px;
   border: 1px solid #f5c2c7;
-  border-left: 4px solid #d13212;
+  border-left: 4px solid #d93025;
   border-radius: 4px;
   background: #fff8f8;
   font-size: 0.85rem;
@@ -39,6 +39,6 @@
 
 .start-confirmation-warning {
   margin-top: 4px;
-  color: #b35c00;
+  color: #b06000;
   font-weight: 600;
 }

@@ -20,6 +20,7 @@ type LogicComponentProps = {
 
 import { useConfigManager } from "../tools/ConfigManager";
 import RowCRUDComponent from "./RowCRUDComponent";
+import { Tip, tipTarget, useTipId } from "./Tip";
 
 const LogicComponent: FC<LogicComponentProps> = ({
   toConfig: _toConfig,
@@ -37,6 +38,9 @@ const LogicComponent: FC<LogicComponentProps> = ({
 
   // rclone copy for everything, or rclone sync (= with delete) for at least one entry
   const startLabel = data.some((o) => o.delete) ? "Start Sync" : "Start Copy";
+
+  const tipReset = useTipId();
+  const tipStart = useTipId();
 
   const startDisabled = isSyncing || data.length === 0 || !canStart;
 
@@ -82,17 +86,12 @@ const LogicComponent: FC<LogicComponentProps> = ({
           <h3 className="section-title" style={{ margin: 0 }}>
             Sync Configurations
           </h3>
-          <p style={{ margin: "5px 0 0 0", fontSize: "0.9rem", color: "#666" }}>
+          <p style={{ margin: "5px 0 0 0" }}>
             <strong>Source of truth:</strong> {path || "No file selected"}
           </p>
         </div>
         <div style={{ display: "flex", gap: "10px" }}>
-          <button
-            onClick={handleAddItem}
-            className="aws-button aws-button-primary"
-            disabled={isSyncing}
-            style={{ opacity: isSyncing ? 0.6 : 1, cursor: isSyncing ? "not-allowed" : "pointer" }}
-          >
+          <button type="button" onClick={handleAddItem} disabled={isSyncing}>
             + Add New Entry
           </button>
         </div>
@@ -143,92 +142,30 @@ const LogicComponent: FC<LogicComponentProps> = ({
         }}
       >
         {!isSyncing && problemsCount > 0 && (
-          <div role="alert" style={{ marginRight: "auto", color: "#d13212", fontSize: "0.9rem", fontWeight: 600 }}>
+          <div role="alert" style={{ marginRight: "auto", color: "#d93025", fontSize: "0.9rem", fontWeight: 600 }}>
             {problemsCount === 1 ? "1 entry has" : `${problemsCount} entries have`} a problem (described in red in the
             entry). Fix it to enable Start.
           </div>
         )}
-        <div
-          id="popover-reset"
-          popover="manual"
-          className="aws-popover"
-          style={{
-            position: "fixed",
-            margin: 0,
-            pointerEvents: "none",
-            zIndex: 10000,
-          }}
-        >
-          Clears all sync progress, logs, and status from the previous run to allow a fresh start or new changes. It
-          also re-evaluates whether source and target folders exist.
-        </div>
-        <div
-          onMouseEnter={(e: any) => {
-            const wrapper = e.currentTarget;
-            const popover = document.getElementById("popover-reset") as HTMLElement;
-            const rect = wrapper.getBoundingClientRect();
-            popover.showPopover();
-            const popoverRect = popover.getBoundingClientRect();
-            popover.style.left = `${rect.left + rect.width / 2 - popoverRect.width / 2}px`;
-            popover.style.top = `${rect.top - popoverRect.height - 12}px`;
-          }}
-          onMouseLeave={() => (document.getElementById("popover-reset") as any)?.hidePopover()}
-          style={{ display: "inline-block" }}
-        >
-          <button
-            className="aws-button aws-button-secondary"
-            onClick={onReset}
-            disabled={isSyncing}
-            style={{
-              minWidth: "100px",
-              opacity: isSyncing ? 0.5 : 1,
-              cursor: isSyncing ? "not-allowed" : "pointer",
-            }}
-          >
+        {/* wrappers: a disabled button ignores the mouse, the tooltip has to work then too */}
+        <span {...tipTarget(tipReset)} style={{ display: "inline-block" }}>
+          <button type="button" className="secondary" onClick={onReset} disabled={isSyncing}>
             Reset
           </button>
-        </div>
+        </span>
+        <Tip id={tipReset}>
+          Clears all sync progress, logs, and status from the previous run to allow a fresh start or new changes. It
+          also re-evaluates whether source and target folders exist.
+        </Tip>
 
-        <div
-          id="popover-start"
-          popover="manual"
-          className="aws-popover"
-          style={{
-            position: "fixed",
-            margin: 0,
-            pointerEvents: "none",
-            zIndex: 10000,
-          }}
-        >
-          Launches the rclone sync/copy process for all directories defined in the configuration file.
-        </div>
-        <div
-          onMouseEnter={(e: any) => {
-            const wrapper = e.currentTarget;
-            const popover = document.getElementById("popover-start") as HTMLElement;
-            const rect = wrapper.getBoundingClientRect();
-            popover.showPopover();
-            const popoverRect = popover.getBoundingClientRect();
-            popover.style.left = `${rect.left + rect.width / 2 - popoverRect.width / 2}px`;
-            popover.style.top = `${rect.top - popoverRect.height - 12}px`;
-          }}
-          onMouseLeave={() => (document.getElementById("popover-start") as any)?.hidePopover()}
-          style={{ display: "inline-block" }}
-        >
-          <button
-            className="aws-button aws-button-primary"
-            onClick={onStart}
-            disabled={startDisabled}
-            style={{
-              minWidth: "140px",
-              padding: "10px 24px",
-              opacity: startDisabled ? 0.5 : 1,
-              cursor: startDisabled ? "not-allowed" : "pointer",
-            }}
-          >
+        <span {...tipTarget(tipStart)} style={{ display: "inline-block" }}>
+          <button type="button" onClick={onStart} disabled={startDisabled} style={{ minWidth: "140px" }}>
             {isSyncing ? "Syncing..." : startLabel}
           </button>
-        </div>
+        </span>
+        <Tip id={tipStart}>
+          Launches the rclone sync/copy process for all directories defined in the configuration file.
+        </Tip>
       </div>
     </div>
   );

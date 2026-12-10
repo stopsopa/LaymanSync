@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import './Footer.css';
+import { Tip, tipTarget, useTipId } from './Tip';
 import versionData from '../version.json';
 
 const Footer: React.FC = () => {
   const [rcloneVersion, setRcloneVersion] = useState<string | null>(null);
+  const tipBuild = useTipId();
 
   useEffect(() => {
     window.electronAPI.getRcloneVersion().then(setRcloneVersion);
@@ -39,12 +41,10 @@ const Footer: React.FC = () => {
           GitHub
         </a>
         <span className="footer-pipe">|</span>
-        <span 
-          className="app-version" 
-          title={`Build Time: ${new Date(versionData.buildTime).toLocaleString()}`}
-        >
+        <span className="app-version" tabIndex={0} {...tipTarget(tipBuild)}>
           v{versionData.version}
         </span>
+        <Tip id={tipBuild}>Build time: {new Date(versionData.buildTime).toLocaleString()}</Tip>
       </div>
     </footer>
   );

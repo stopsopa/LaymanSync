@@ -128,7 +128,7 @@
 .selected-config-display {
   margin-top: var(--spacing-lg);
   padding: var(--spacing-lg);
-  background-color: #f1faff;
+  background-color: #e8f0fe;
   border: 2px solid var(--aws-blue);
   border-radius: 8px;
   display: flex;
@@ -158,14 +158,14 @@
 .selected-config-actions {
   display: flex;
   justify-content: flex-end;
-  border-top: 1px solid #c2e0ff;
+  border-top: 1px solid #d2e3fc;
   padding-top: var(--spacing-md);
 }
 
 .next-step-button {
   background-color: var(--aws-orange) !important;
   color: var(--aws-white) !important;
-  border-color: #ec7211 !important;
+  border-color: #1765cc !important;
   padding: 8px 16px !important;
   font-size: 0.9rem !important;
   font-weight: 800 !important;
@@ -178,12 +178,12 @@
 
 .next-step-button:hover {
   background-color: var(--aws-orange-hover) !important;
-  border-color: #d1690c !important;
+  border-color: #1765cc !important;
   box-shadow: 0 1px 1px 0 rgba(0, 28, 36, 0.5) !important;
 }
 
 .next-step-button:active {
-  background-color: #d1690c !important;
+  background-color: #1765cc !important;
   transform: translateY(1px);
 }
 
@@ -193,7 +193,7 @@
   gap: var(--spacing-xs);
   border-top: 1px solid #f5c2c7;
   padding-top: var(--spacing-md);
-  color: #d13212;
+  color: #d93025;
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }

@@ -4,9 +4,9 @@
   align-items: center;
   padding: 10px 16px;
   background-color: #fafafa;
-  border-top: 1px solid #d5dbdb;
+  border-top: 1px solid #dadce0;
   font-size: 12px;
-  color: #545b64;
+  color: #5f6368;
   height: 40px;
   flex-shrink: 0;
 }
@@ -18,18 +18,18 @@
 }
 
 .version-link {
-  color: #545b64;
+  color: #5f6368;
   text-decoration: none;
   transition: color 0.2s;
 }
 
 .version-link:hover {
-  color: #232f3e;
+  color: #202124;
   text-decoration: underline;
 }
 
 .separator {
-  color: #d5dbdb;
+  color: #dadce0;
 }
 
 .footer-right {
@@ -41,13 +41,13 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #545b64;
+  color: #5f6368;
   text-decoration: none;
   transition: color 0.2s;
 }
 
 .github-link:hover {
-  color: #232f3e;
+  color: #202124;
   text-decoration: underline;
 }
 
@@ -58,7 +58,7 @@
 
 .footer-pipe {
   margin: 0 10px;
-  color: #d5dbdb;
+  color: #dadce0;
   font-weight: 300;
 }
 

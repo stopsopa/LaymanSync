@@ -1,8 +1,12 @@
 import { useRef } from "react";
 import { Modal } from "./popover/PopoverModal.tsx";
-// .aws-button-danger lives there
-import "./ConfirmationModal.css";
 import "./StartConfirmation.css";
+
+/** gcp-css has no red button of its own: its primary color is replaced on this one button */
+export const DANGER_BUTTON = {
+  "--gcp-css-primary": "var(--gcp-css-error)",
+  "--gcp-css-primary-hover": "#b3261e",
+} as React.CSSProperties;
 
 /** one entry which is going to delete files in its destination */
 export type DestructiveEntry = {
@@ -43,10 +47,10 @@ function StartConfirmation({ open, entries, onConfirm, onCancel }: StartConfirma
       animation="fade"
       footer={
         <>
-          <button ref={noButton} type="button" className="aws-button aws-button-secondary" onClick={onCancel}>
+          <button ref={noButton} type="button" className="secondary" onClick={onCancel}>
             No
           </button>
-          <button type="button" className="aws-button aws-button-danger" onClick={onConfirm}>
+          <button type="button" style={DANGER_BUTTON} onClick={onConfirm}>
             Yes
           </button>
         </>

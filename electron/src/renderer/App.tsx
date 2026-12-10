@@ -4,7 +4,7 @@ import NewComponent from "./components/NewComponent";
 
 function App() {
   return (
-    <div className="app-container">
+    <div className="app-container gcp-css">
       {/* Main Viewport */}
       <div className="tab-viewport">
         <NewComponent />

@@ -1,8 +1,10 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useId } from "react";
 import type { FC } from "react";
 import type { MainOptionalTypes } from "../../tools/commonTypes";
 import DropzoneDirectory from "./DropzoneDirectory";
-import ConfirmationModal from "./ConfirmationModal";
+import { Modal } from "./popover/PopoverModal.tsx";
+import { DANGER_BUTTON } from "./StartConfirmation";
+import { Tip, tipTarget, useTipId } from "./Tip";
 import type { RowState, RowPreflight } from "./Wizard";
 
 // Dedicated drag type for row reordering, so the card ignores every other kind of drag (files, folders, text)
@@ -34,8 +36,13 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [isLogsExpanded, setIsLogsExpanded] = useState(false);
-  const [popoverContent, setPopoverContent] = useState<React.ReactNode>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
+  const removeNoButton = useRef<HTMLButtonElement | null>(null);
+  const deleteId = useId();
+  const tipExists = useTipId();
+  const tipMissing = useTipId();
+  const tipDelete = useTipId();
+  const tipDrag = useTipId();
+  const tipRemove = useTipId();
   const scrollRef = useRef<HTMLPreElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const [logHeight, setLogHeight] = useState(160);
@@ -118,31 +125,6 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
     }
   };
 
-  const showPopover = (e: React.MouseEvent, content: React.ReactNode) => {
-    if (popoverRef.current && "showPopover" in popoverRef.current) {
-      setPopoverContent(content);
-      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      const popover = popoverRef.current;
-
-      // Show it first to get its dimensions
-      popover.showPopover();
-
-      const popoverRect = popover.getBoundingClientRect();
-
-      popover.style.position = "fixed";
-      popover.style.left = `${rect.left + rect.width / 2 - popoverRect.width / 2}px`;
-      popover.style.top = `${rect.top - popoverRect.height - 12}px`;
-      popover.style.margin = "0";
-    }
-  };
-
-  const hidePopover = () => {
-    if (popoverRef.current && popoverRef.current.hidePopover) {
-      popoverRef.current.hidePopover();
-      setPopoverContent(null);
-    }
-  };
-
   // Auto-expand logs when sync starts or ends, collapse on reset
   useEffect(() => {
     if (state?.status === "running" || state?.status === "done" || state?.status === "error") {
@@ -170,20 +152,12 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
 
   const renderExistenceIcon = (exists: boolean | undefined, path: string | undefined) => {
     if (!path) return null;
-    const content = exists ? "Directory exists" : "Directory does not exist";
-    const color = exists ? "#4caf50" : "#ff1744";
+    const color = exists ? "#188038" : "#d93025";
 
     return (
-      <div
-        onMouseEnter={(e) =>
-          showPopover(
-            e,
-            <span>
-              <strong>Status:</strong> {content}
-            </span>,
-          )
-        }
-        onMouseLeave={hidePopover}
+      <span
+        tabIndex={0}
+        {...tipTarget(exists ? tipExists : tipMissing)}
         style={{ color, display: "flex", alignItems: "center", padding: "0 4px", cursor: "help" }}
       >
         {exists ? (
@@ -214,7 +188,7 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
             <line x1="6" y1="6" x2="18" y2="18"></line>
           </svg>
         )}
-      </div>
+      </span>
     );
   };
 
@@ -232,14 +206,14 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
         borderRadius: "12px",
         border: `1px solid ${
           state?.status === "error"
-            ? "#ff1744" // Vibrant red border for errors
+            ? "#d93025" // Vibrant red border for errors
             : isDraggingOver
-              ? "#0073bb"
+              ? "#1a73e8"
               : "rgba(224, 224, 224, 0.5)"
         }`,
         boxShadow:
           state?.status === "error"
-            ? "0 0 12px rgba(255, 23, 68, 0.2), 0 4px 16px rgba(0, 0, 0, 0.1)" // Red glow for errors
+            ? "0 0 12px rgba(217, 48, 37, 0.2), 0 4px 16px rgba(0, 0, 0, 0.1)" // Red glow for errors
             : "0 4px 16px rgba(0, 0, 0, 0.05)",
         display: "flex",
         flexDirection: "column",
@@ -254,6 +228,7 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
         <div
           draggable={!isSyncing}
           onDragStart={handleDragStart}
+          {...tipTarget(tipDrag)}
           style={{
             width: "20px",
             display: "flex",
@@ -265,7 +240,6 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
             borderRadius: "6px",
             border: "1px solid rgba(0,0,0,0.03)",
           }}
-          title={isSyncing ? "Sorting disabled during sync" : "Drag to reorder"}
         >
           <svg width="12" height="20" viewBox="0 0 12 20" fill="currentColor">
             <circle cx="2" cy="2" r="1.5" />
@@ -326,16 +300,9 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
             <button
               onClick={handleRevealSource}
               disabled={!item.source || isSyncing || !dirExistence?.source}
-              className="aws-button aws-button-secondary"
-              style={{
-                marginTop: "16px",
-                whiteSpace: "nowrap",
-                opacity: item.source && !isSyncing && dirExistence?.source ? 1 : 0.5,
-                cursor: item.source && !isSyncing && dirExistence?.source ? "pointer" : "not-allowed",
-                padding: "4px 10px",
-                fontSize: "0.75rem",
-                height: "34px",
-              }}
+              type="button"
+              className="secondary"
+              style={{ marginTop: "16px", whiteSpace: "nowrap" }}
             >
               Reveal in Finder
             </button>
@@ -389,16 +356,9 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
             <button
               onClick={handleRevealTarget}
               disabled={!item.target || isSyncing || !dirExistence?.target}
-              className="aws-button aws-button-secondary"
-              style={{
-                marginTop: "16px",
-                whiteSpace: "nowrap",
-                opacity: item.target && !isSyncing && dirExistence?.target ? 1 : 0.5,
-                cursor: item.target && !isSyncing && dirExistence?.target ? "pointer" : "not-allowed",
-                padding: "4px 10px",
-                fontSize: "0.75rem",
-                height: "34px",
-              }}
+              type="button"
+              className="secondary"
+              style={{ marginTop: "16px", whiteSpace: "nowrap" }}
             >
               Reveal in Finder
             </button>
@@ -408,97 +368,45 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
 
       {/* THIRD ROW: DELETE FLAG */}
       <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "8px 0" }}>
+        {/* gcp-css checkbox. Red when ticked: the primary color is replaced for this one wrapper */}
         <div
-          onMouseEnter={(e) =>
-            showPopover(
-              e,
-              <>
-                <strong>Warning:</strong> This flag will delete files in the destination that do not exist in the
-                source. Use with caution!
-              </>,
-            )
+          className="checkbox-wrapper"
+          {...tipTarget(tipDelete)}
+          style={
+            {
+              width: "fit-content",
+              "--gcp-css-field-gap": "0px",
+              "--gcp-css-primary": "var(--gcp-css-error)",
+              ...(item.delete ? { "--gcp-css-text": "var(--gcp-css-error)" } : {}),
+            } as React.CSSProperties
           }
-          onMouseLeave={hidePopover}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            // @ts-ignore - anchorName is new
-            anchorName: `--anchor-delete-${index}`,
-          }}
         >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "10px",
-              padding: "4px 12px",
-              borderRadius: "8px",
-              background: item.delete ? "rgba(211, 47, 47, 0.08)" : "transparent",
-              border: `1px solid ${item.delete ? "rgba(211, 47, 47, 0.25)" : "rgba(0,0,0,0.04)"}`,
-              transition: "all 0.3s ease",
-              cursor: isSyncing ? "not-allowed" : "pointer",
-              opacity: isSyncing ? 0.6 : 1,
-            }}
-            onClick={() => !isSyncing && onUpdate(index, { delete: !item.delete })}
-          >
-            <input
-              type="checkbox"
-              checked={!!item.delete}
-              onChange={(e) => !isSyncing && onUpdate(index, { delete: e.target.checked })}
-              onClick={(e) => e.stopPropagation()}
-              disabled={isSyncing}
-              style={{
-                width: "16px",
-                height: "16px",
-                accentColor: "#d32f2f",
-                cursor: isSyncing ? "not-allowed" : "pointer",
-              }}
-            />
-            <span
-              style={{
-                fontSize: "0.85rem",
-                fontWeight: "500",
-                color: item.delete ? "#d32f2f" : "#444",
-              }}
-            >
-              Enable Destructive Delete
-            </span>
-          </div>
+          <input
+            type="checkbox"
+            id={deleteId}
+            checked={!!item.delete}
+            onChange={(e) => !isSyncing && onUpdate(index, { delete: e.target.checked })}
+            disabled={isSyncing}
+          />
+          <label htmlFor={deleteId}>Enable Destructive Delete</label>
         </div>
 
-        <div
-          ref={popoverRef}
-          popover="manual"
-          style={{
-            padding: "12px 16px",
-            background: "#333",
-            color: "white",
-            borderRadius: "8px",
-            fontSize: "0.85rem",
-            maxWidth: "250px",
-            border: "none",
-            boxShadow: "0 4px 12px rgba(0,0,0,0.2)",
-            position: "fixed",
-            margin: "0",
-            pointerEvents: "none",
-            zIndex: 9999,
-          }}
-        >
-          {popoverContent}
-        </div>
+        <Tip id={tipDelete} where="right">
+          <strong>Warning:</strong> This flag will delete files in the destination that do not exist in the source. Use
+          with caution!
+        </Tip>
       </div>
 
       {/* PRE-FLIGHT: problems block Start, warnings do not */}
       {preflight && (preflight.problems.length > 0 || preflight.warnings.length > 0) && (
         <div style={{ display: "flex", flexDirection: "column", gap: "2px", fontSize: "0.82rem", fontWeight: 600 }}>
           {preflight.problems.map((text, i) => (
-            <div key={`p${i}`} role="alert" style={{ color: "#d13212", overflowWrap: "anywhere" }}>
+            <div key={`p${i}`} role="alert" style={{ color: "#d93025", overflowWrap: "anywhere" }}>
               ✕ {text}
             </div>
           ))}
           {preflight.warnings.map((text, i) => (
-            <div key={`w${i}`} style={{ color: "#b35c00", overflowWrap: "anywhere" }}>
+            <div key={`w${i}`} style={{ color: "#b06000", overflowWrap: "anywhere" }}>
               ⚠ {text}
             </div>
           ))}
@@ -511,7 +419,7 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
           style={{
             flex: 1,
             height: "28px",
-            background: state?.status === "error" ? "rgba(209, 50, 18, 0.15)" : "#eaeded",
+            background: state?.status === "error" ? "rgba(217, 48, 37, 0.15)" : "#e8eaed",
             borderRadius: "4px",
             overflow: "hidden",
             position: "relative",
@@ -554,25 +462,11 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
         <button
           onClick={() => setIsModalOpen(true)}
           disabled={isSyncing}
-          className="aws-button"
-          style={{
-            width: "28px",
-            height: "28px",
-            minWidth: "28px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: "transparent",
-            color: "#d32f2f",
-            border: "1px solid rgba(211, 47, 47, 0.4)",
-            padding: "0",
-            borderRadius: "6px",
-            transition: "all 0.2s ease",
-            flexShrink: 0,
-            opacity: isSyncing ? 0.3 : 1,
-            cursor: isSyncing ? "not-allowed" : "pointer",
-          }}
-          title="Remove this entry"
+          type="button"
+          className="secondary"
+          interestfor={tipRemove}
+          aria-label="Remove this entry"
+          style={{ ...DANGER_BUTTON, padding: "0 7px", flexShrink: 0 }}
         >
           <svg
             width="14"
@@ -595,21 +489,10 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
       {/* FIFTH ROW: LOG TOGGLE */}
       <div style={{ display: "flex", justifyContent: "flex-start", marginTop: "2px" }}>
         <button
+          type="button"
+          className="secondary"
           onClick={() => setIsLogsExpanded(!isLogsExpanded)}
-          style={{
-            background: "none",
-            border: "none",
-            color: "#0073bb",
-            fontSize: "0.7rem",
-            fontWeight: "600",
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            gap: "4px",
-            padding: "0",
-            textTransform: "uppercase",
-            letterSpacing: "0.5px",
-          }}
+          style={{ gap: "4px", fontSize: "12px", lineHeight: "24px", padding: "0 8px" }}
         >
           {isLogsExpanded ? "▼ Hide Logs" : "▶ Show Logs"}
           {state?.logs && state.logs.length > 0 && ` (${state.logs.length})`}
@@ -652,7 +535,7 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
                 ? "Waiting in queue..."
                 : "Initializing..."}
             {state?.error && (
-              <div style={{ color: "#ff5252", marginTop: "8px", fontWeight: "bold" }}>ERROR: {state.error}</div>
+              <div style={{ color: "#f28b82", marginTop: "8px", fontWeight: "bold" }}>ERROR: {state.error}</div>
             )}
           </pre>
           <div
@@ -698,25 +581,48 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
         </div>
       )}
 
-      {isModalOpen && (
-        <ConfirmationModal
-          title="Remove Configuration?"
-          message="Are you sure you want to remove this configuration entry? This action cannot be undone."
-          items={[
-            `Source: ${item.source || "Not set"}`,
-            `Target: ${item.target || "Not set"}`,
-            `Delete Flag: ${item.delete ? "YES (Destructive)" : "NO"}`,
-          ]}
-          confirmLabel="Remove"
-          cancelLabel="Cancel"
-          onConfirm={() => {
-            onRemove(index);
-            setIsModalOpen(false);
-          }}
-          onCancel={() => setIsModalOpen(false)}
-          type="delete"
-        />
-      )}
+      <Tip id={tipExists}>Directory exists</Tip>
+      <Tip id={tipMissing}>Directory does not exist</Tip>
+      <Tip id={tipDrag}>{isSyncing ? "Sorting disabled during sync" : "Drag to reorder"}</Tip>
+      <Tip id={tipRemove}>Remove this entry</Tip>
+
+      {/* stays mounted while closed (see popover/PopoverModal.tsx) */}
+      <Modal
+        open={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        header="Remove this entry?"
+        width="560px"
+        animation="fade"
+        onToggle={(isOpen) => {
+          if (isOpen) removeNoButton.current?.focus();
+        }}
+        footer={
+          <>
+            <button ref={removeNoButton} type="button" className="secondary" onClick={() => setIsModalOpen(false)}>
+              No
+            </button>
+            <button
+              type="button"
+              style={DANGER_BUTTON}
+              onClick={() => {
+                setIsModalOpen(false);
+                onRemove(index);
+              }}
+            >
+              Yes
+            </button>
+          </>
+        }
+      >
+        <p>The entry is removed from the configuration file. No folder and no file on the disk is touched.</p>
+        <p style={{ overflowWrap: "anywhere" }}>
+          Source: <code>{item.source || "not set"}</code>
+          <br />
+          Destination: <code>{item.target || "not set"}</code>
+          <br />
+          Delete enabled: {item.delete ? "yes" : "no"}
+        </p>
+      </Modal>
     </div>
   );
 };

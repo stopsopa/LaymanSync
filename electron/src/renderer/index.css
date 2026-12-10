@@ -1,17 +1,20 @@
 :root {
-  --aws-orange: #ff9900;
-  --aws-orange-hover: #ec7211;
-  --aws-blue: #0073bb;
-  --aws-blue-hover: #005f99;
-  --aws-bg-light: #f2f3f3;
-  --aws-border: #d5dbdb;
-  --aws-text-dark: #16191f;
-  --aws-text-light: #545b64;
+  /* The look of the app is gcp-css (gcp-css.css, Google Cloud console). The --aws-* names are kept
+     because many stylesheets use them, but they hold the gcp-css colors now. */
+  --aws-orange: var(--gcp-css-primary);
+  --aws-orange-hover: var(--gcp-css-primary-hover);
+  --aws-blue: var(--gcp-css-primary);
+  --aws-blue-hover: var(--gcp-css-primary-hover);
+  --aws-bg-light: #f8f9fa;
+  --aws-border: #dadce0;
+  --aws-text-dark: #202124;
+  --aws-text-light: var(--gcp-css-gray-text);
   --aws-white: #ffffff;
-  --aws-green: #1d8102;
-  --aws-red: #d13212;
+  --aws-green: #188038;
+  --aws-red: var(--gcp-css-error);
+  /* Google Sans is not bundled (the app works offline): used when installed, otherwise the system font */
   --aws-font:
-    "Amazon Ember", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    "Google Sans", Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
 
   --spacing-xs: 4px;
   --spacing-sm: 8px;
