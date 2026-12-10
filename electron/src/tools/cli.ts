@@ -55,7 +55,7 @@ const params: Params & {
 // Try to determine the binary path automatically
 try {
   params.mainExec = determineBinaryAbsolutePath();
-} catch (e) {
+} catch {
   // Silence error if determineBinaryAbsolutePath is not found or fails
   // It might be provided via -e flag anyway
 }
@@ -106,7 +106,7 @@ try {
   } else {
     process.stdout.write(`${rcloneArgs}\n`);
   }
-} catch (err: any) {
-  console.error(`cli.ts error: ${err.message}`);
+} catch (err) {
+  console.error(`cli.ts error: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 }

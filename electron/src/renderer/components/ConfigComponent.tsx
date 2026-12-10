@@ -10,7 +10,7 @@ type ConfigComponentProps = {
 
 const ConfigComponent: FC<ConfigComponentProps> = ({ toLogic, configFile, configError, setConfigFile }) => {
   return (
-    <div className="wizard-step-content" style={{ padding: "10px" }}>
+    <div className="wizard-step-content">
       <h3 className="section-title">Configuration</h3>
 
       <div style={{ marginBottom: "var(--spacing-lg)" }}>

@@ -4,9 +4,19 @@ import type { MainOptionalTypes } from "../../tools/commonTypes";
 import DropzoneDirectory from "./DropzoneDirectory";
 import { Modal } from "./popover/PopoverModal.tsx";
 import { DANGER_BUTTON } from "./StartConfirmation";
-import { Tip, tipTarget, useTipId } from "./Tip";
-import { LogView, LogCount } from "./LogView";
+import { Tip } from "./Tip";
+import { tipTarget, useTipId } from "./tipTarget";
+import { LogView, LogCount, DeletedCount } from "./LogView";
+import "./RowCRUDComponent.css";
 import type { RowState, RowPreflight } from "./Wizard";
+
+// Finder is the file manager of macOS only
+const REVEAL_LABEL =
+  window.electronAPI.platform === "darwin"
+    ? "Reveal in Finder"
+    : window.electronAPI.platform === "win32"
+      ? "Show in Explorer"
+      : "Open folder";
 
 // Dedicated drag type for row reordering, so the card ignores every other kind of drag (files, folders, text)
 const ROW_DND_TYPE = "application/x-laymansync-row";
@@ -36,7 +46,7 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
-  const [isLogsExpanded, setIsLogsExpanded] = useState(false);
+  const [userToggle, setUserToggle] = useState<{ status: string | undefined; expanded: boolean } | null>(null);
   const removeNoButton = useRef<HTMLButtonElement | null>(null);
   const deleteId = useId();
   const tipExists = useTipId();
@@ -119,130 +129,83 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
     }
   };
 
-  // Auto-expand logs when sync starts or ends, collapse on reset
-  useEffect(() => {
-    if (
-      state?.status === "running" ||
-      state?.status === "done" ||
-      state?.status === "error" ||
-      state?.status === "stopped"
-    ) {
-      setIsLogsExpanded(true);
-    } else if (!state || state.status === "waiting") {
-      setIsLogsExpanded(false);
-    }
-  }, [state?.status]);
+  // Logs open by themselves while the entry runs and after it ended, and close after Reset.
+  // Derived from the status, only the choice of the user (click on Show / Hide Logs) is state:
+  // it is forgotten when the status changes, so the next run opens the log again.
+  const autoExpanded =
+    state?.status === "running" || state?.status === "done" || state?.status === "error" || state?.status === "stopped";
+  const isLogsExpanded = userToggle && userToggle.status === state?.status ? userToggle.expanded : autoExpanded;
 
   const progressPercent =
     state?.status === "done" || state?.status === "error" ? "100%" : state?.progress?.progressPercentHuman || "0%";
   const statusLabel = () => {
-    if (!state) return "WAITING IN QUEUE";
-    if (state.status === "running") return `SYNCING: ${progressPercent}`;
-    if (state.status === "done") return `FINISHED (${state.duration || "0s"})`;
-    if (state.status === "error") return "ERROR OCCURRED";
-    if (state.status === "stopped") return `STOPPED BY USER AT ${state.progress?.progressPercentHuman || "0%"}`;
-    if (state.status === "skipped") return "SKIPPED - NOT STARTED";
-    return "WAITING IN QUEUE";
-  };
-
-  const getProgressColor = () => {
-    if (state?.status === "done") return "var(--aws-green)";
-    if (state?.status === "error") return "var(--aws-red)";
-    if (state?.status === "stopped") return "#b06000";
-    return "var(--aws-blue)";
+    if (!state) return "Waiting in queue";
+    if (state.status === "running") return `${state.preview ? "Preview" : "Syncing"}: ${progressPercent}`;
+    if (state.status === "done") {
+      return state.preview
+        ? `Preview finished - nothing was changed (${state.duration || "0s"})`
+        : `Finished (${state.duration || "0s"})`;
+    }
+    if (state.status === "error") return "Error occurred";
+    if (state.status === "stopped") return `Stopped by user at ${state.progress?.progressPercentHuman || "0%"}`;
+    if (state.status === "skipped") return "Skipped - not started";
+    return "Waiting in queue";
   };
 
   const renderExistenceIcon = (exists: boolean | undefined, path: string | undefined) => {
     if (!path) return null;
-    const color = exists ? "#188038" : "#d93025";
 
     return (
       <span
         tabIndex={0}
         {...tipTarget(exists ? tipExists : tipMissing)}
-        style={{ color, display: "flex", alignItems: "center", padding: "0 4px", cursor: "help" }}
+        className={`row-existence ${exists ? "exists" : ""}`}
       >
-        {exists ? (
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          {exists ? (
             <polyline points="20 6 9 17 4 12"></polyline>
-          </svg>
-        ) : (
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        )}
+          ) : (
+            <>
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </>
+          )}
+        </svg>
       </span>
     );
   };
 
+  // the look of every state is in RowCRUDComponent.css
+  const cardClass = [
+    "config-item-card",
+    isDraggingOver ? "dragging-over" : "",
+    isSyncing ? "is-syncing" : "",
+    isSyncing && state?.status === "waiting" ? "is-queued" : "",
+    state ? `is-${state.status}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <div
       ref={cardRef}
-      className={`config-item-card ${isDraggingOver ? "dragging-over" : ""}`}
+      className={cardClass}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      style={{
-        background: "rgba(255, 255, 255, 0.9)",
-        backdropFilter: "blur(10px)",
-        padding: "10px 15px",
-        borderRadius: "12px",
-        border: `1px solid ${
-          state?.status === "error"
-            ? "#d93025" // Vibrant red border for errors
-            : isDraggingOver
-              ? "#1a73e8"
-              : "rgba(224, 224, 224, 0.5)"
-        }`,
-        boxShadow:
-          state?.status === "error"
-            ? "0 0 12px rgba(217, 48, 37, 0.2), 0 4px 16px rgba(0, 0, 0, 0.1)" // Red glow for errors
-            : "0 4px 16px rgba(0, 0, 0, 0.05)",
-        display: "flex",
-        flexDirection: "column",
-        gap: "6px",
-        transition: "all 0.2s ease",
-        position: "relative",
-        opacity: isSyncing && state?.status === "waiting" ? 0.7 : 1,
-      }}
     >
-      <div style={{ display: "flex", gap: "10px", alignItems: "stretch" }}>
+      <div className="row-top">
         {/* DRAG HANDLE */}
-        <div
-          draggable={!isSyncing}
-          onDragStart={handleDragStart}
-          {...tipTarget(tipDrag)}
-          style={{
-            width: "20px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            cursor: isSyncing ? "not-allowed" : "grab",
-            color: "#ccc",
-            background: "rgba(0,0,0,0.02)",
-            borderRadius: "6px",
-            border: "1px solid rgba(0,0,0,0.03)",
-          }}
-        >
+        <div className="row-handle" draggable={!isSyncing} onDragStart={handleDragStart} {...tipTarget(tipDrag)}>
           <svg width="12" height="20" viewBox="0 0 12 20" fill="currentColor">
             <circle cx="2" cy="2" r="1.5" />
             <circle cx="2" cy="8" r="1.5" />
@@ -253,52 +216,22 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
           </svg>
         </div>
 
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "6px", minWidth: "0" }}>
+        <div className="row-directories">
           {/* FIRST ROW: SOURCE */}
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <div style={{ flex: 1, minWidth: "0" }}>
-              <label
-                style={{
-                  fontSize: "0.65rem",
-                  fontWeight: "600",
-                  color: "#666",
-                  marginBottom: "2px",
-                  display: "block",
-                  textTransform: "uppercase",
-                  letterSpacing: "0.5px",
-                }}
-              >
-                Source Directory
-              </label>
+          <div className="row-directory">
+            <div className="row-directory-field">
+              <label className="row-directory-label">Source Directory</label>
               <DropzoneDirectory
+                className="row-dropzone"
                 onChange={(path) => onUpdate(index, { source: path })}
                 disabled={isSyncing}
-                style={{
-                  minHeight: "34px",
-                  padding: "2px 12px",
-                  fontSize: "0.85rem",
-                  borderRadius: "8px",
-                  background: isSyncing ? "rgba(0,0,0,0.05)" : "rgba(0,0,0,0.02)",
-                  border: "1px dashed rgba(0,0,0,0.1)",
-                  cursor: isSyncing ? "not-allowed" : "pointer",
-                }}
               >
-                <div
-                  style={{
-                    fontSize: "0.8rem",
-                    color: item.source ? "#333" : "#999",
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                >
+                <div className={`row-path ${item.source ? "" : "is-empty"}`}>
                   {item.source || "Select source directory (click or drag & drop)..."}
                 </div>
               </DropzoneDirectory>
             </div>
-            <div style={{ marginTop: "16px", alignSelf: "center" }}>
-              {renderExistenceIcon(dirExistence?.source, item.source)}
-            </div>
+            <div className="row-directory-status">{renderExistenceIcon(dirExistence?.source, item.source)}</div>
             <button
               onClick={handleRevealSource}
               disabled={!item.source || isSyncing || !dirExistence?.source}
@@ -306,55 +239,25 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
               className="secondary"
               style={{ marginTop: "16px", whiteSpace: "nowrap" }}
             >
-              Reveal in Finder
+              {REVEAL_LABEL}
             </button>
           </div>
 
           {/* SECOND ROW: DESTINATION */}
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <div style={{ flex: 1, minWidth: "0" }}>
-              <label
-                style={{
-                  fontSize: "0.65rem",
-                  fontWeight: "600",
-                  color: "#666",
-                  marginBottom: "2px",
-                  display: "block",
-                  textTransform: "uppercase",
-                  letterSpacing: "0.5px",
-                }}
-              >
-                Destination Directory
-              </label>
+          <div className="row-directory">
+            <div className="row-directory-field">
+              <label className="row-directory-label">Destination Directory</label>
               <DropzoneDirectory
+                className="row-dropzone"
                 onChange={(path) => onUpdate(index, { target: path })}
                 disabled={isSyncing}
-                style={{
-                  minHeight: "34px",
-                  padding: "2px 12px",
-                  fontSize: "0.85rem",
-                  borderRadius: "8px",
-                  background: isSyncing ? "rgba(0,0,0,0.05)" : "rgba(0,0,0,0.02)",
-                  border: "1px dashed rgba(0,0,0,0.1)",
-                  cursor: isSyncing ? "not-allowed" : "pointer",
-                }}
               >
-                <div
-                  style={{
-                    fontSize: "0.8rem",
-                    color: item.target ? "#333" : "#999",
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                >
+                <div className={`row-path ${item.target ? "" : "is-empty"}`}>
                   {item.target || "Select destination directory (click or drag & drop)..."}
                 </div>
               </DropzoneDirectory>
             </div>
-            <div style={{ marginTop: "16px", alignSelf: "center" }}>
-              {renderExistenceIcon(dirExistence?.target, item.target)}
-            </div>
+            <div className="row-directory-status">{renderExistenceIcon(dirExistence?.target, item.target)}</div>
             <button
               onClick={handleRevealTarget}
               disabled={!item.target || isSyncing || !dirExistence?.target}
@@ -362,14 +265,14 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
               className="secondary"
               style={{ marginTop: "16px", whiteSpace: "nowrap" }}
             >
-              Reveal in Finder
+              {REVEAL_LABEL}
             </button>
           </div>
         </div>
       </div>
 
       {/* THIRD ROW: DELETE FLAG */}
-      <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "8px 0" }}>
+      <div className="row-delete">
         {/* gcp-css checkbox. Red when ticked: the primary color is replaced for this one wrapper */}
         <div
           className="checkbox-wrapper"
@@ -401,14 +304,14 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
 
       {/* PRE-FLIGHT: problems block Start, warnings do not */}
       {preflight && (preflight.problems.length > 0 || preflight.warnings.length > 0) && (
-        <div style={{ display: "flex", flexDirection: "column", gap: "2px", fontSize: "0.82rem", fontWeight: 600 }}>
+        <div className="row-preflight">
           {preflight.problems.map((text, i) => (
-            <div key={`p${i}`} role="alert" style={{ color: "#d93025", overflowWrap: "anywhere" }}>
+            <div key={`p${i}`} role="alert" className="problem">
               ✕ {text}
             </div>
           ))}
           {preflight.warnings.map((text, i) => (
-            <div key={`w${i}`} style={{ color: "#b06000", overflowWrap: "anywhere" }}>
+            <div key={`w${i}`} className="warning">
               ⚠ {text}
             </div>
           ))}
@@ -416,50 +319,17 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
       )}
 
       {/* FOURTH ROW: PROGRESS BAR & REMOVE */}
-      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+      <div className="row-progress-line">
+        <span className="row-status">
+          <span className="row-status-dot" />
+          {statusLabel()}
+        </span>
+        {state && <DeletedCount index={index} preview={!!state.preview} />}
         <div
-          style={{
-            flex: 1,
-            height: "28px",
-            background: state?.status === "error" ? "rgba(217, 48, 37, 0.15)" : "#e8eaed",
-            borderRadius: "4px",
-            overflow: "hidden",
-            position: "relative",
-            border: `1px solid ${
-              state?.status === "error"
-                ? "var(--aws-red)"
-                : state?.status === "running"
-                  ? "var(--aws-blue)"
-                  : "var(--aws-border)"
-            }`,
-          }}
+          className="row-progress"
+          style={{ "--row-progress": state?.status === "error" ? "100%" : progressPercent } as React.CSSProperties}
         >
-          <div
-            style={{
-              width: state?.status === "error" ? "100%" : progressPercent,
-              height: "100%",
-              background: getProgressColor(),
-              transition: "width 0.5s ease, background 0.3s ease",
-            }}
-          />
-          <span
-            style={{
-              position: "absolute",
-              top: "50%",
-              left: "50%",
-              transform: "translate(-50%, -50%)",
-              fontSize: "0.75rem",
-              color: "#ffffff",
-              fontWeight: "800",
-              textTransform: "uppercase",
-              letterSpacing: "1px",
-              // text-shadow ensures visibility on both bright and dark backgrounds
-              textShadow: "0px 0px 4px rgba(0, 0, 0, 0.8), 0px 1px 2px rgba(0, 0, 0, 0.9)",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {statusLabel()}
-          </span>
+          <div className="row-progress-fill" />
         </div>
         <button
           onClick={() => setIsModalOpen(true)}
@@ -490,17 +360,17 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
 
       {/* what went wrong, in one line. The rest (details, recent log lines) is in the log below */}
       {state?.status === "error" && state.error && (
-        <div role="alert" style={{ color: "#d93025", fontSize: "0.85rem", fontWeight: 600, overflowWrap: "anywhere" }}>
+        <div role="alert" className="row-error">
           {state.error.split("\n")[0]}
         </div>
       )}
 
       {/* FIFTH ROW: LOG TOGGLE */}
-      <div style={{ display: "flex", justifyContent: "flex-start", marginTop: "2px" }}>
+      <div className="row-log-toggle">
         <button
           type="button"
           className="secondary"
-          onClick={() => setIsLogsExpanded(!isLogsExpanded)}
+          onClick={() => setUserToggle({ status: state?.status, expanded: !isLogsExpanded })}
           style={{ gap: "4px", fontSize: "12px", lineHeight: "24px", padding: "0 8px" }}
         >
           {isLogsExpanded ? "▼ Hide Logs" : "▶ Show Logs"}
@@ -510,86 +380,29 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
 
       {/* LOG SECTION */}
       {isLogsExpanded && (
-        <div
-          style={{
-            marginTop: "4px",
-            background: "#1e1e1e",
-            borderRadius: "6px",
-            border: "1px solid #333",
-            overflow: "hidden",
-            display: "flex",
-            flexDirection: "column",
-            height: `${logHeight}px`,
-            position: "relative",
-          }}
-        >
-          <pre
-            ref={scrollRef}
-            style={{
-              flex: 1,
-              margin: 0,
-              padding: "8px 12px 16px 12px", // Extra bottom padding for handle
-              color: "#eee",
-              fontSize: "0.75rem",
-              fontFamily: "'Menlo', 'Monaco', 'Consolas', 'Courier New', monospace",
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-all",
-              overflowY: "auto",
-              lineHeight: "1.4",
-            }}
-          >
+        <div className="row-log" style={{ "--row-log-height": `${logHeight}px` } as React.CSSProperties}>
+          <pre ref={scrollRef}>
             <LogView
               index={index}
               scrollRef={scrollRef}
               placeholder={!state || state.status === "waiting" ? "Waiting in queue..." : "Initializing..."}
             />
             {state?.error && (
-              <div style={{ color: "#f28b82", marginTop: "8px", fontWeight: "bold" }}>
+              <div className="row-log-error">
                 {state.status === "stopped" ? "" : "ERROR: "}
                 {state.error}
               </div>
             )}
           </pre>
           <div
+            className="row-log-resize"
             onMouseDown={(e) => {
               e.preventDefault();
               isResizingRef.current = true;
               document.body.style.cursor = "ns-resize";
               document.body.style.userSelect = "none";
             }}
-            style={{
-              height: "10px",
-              background: "var(--aws-bg-light)",
-              borderTop: "1px solid var(--aws-border)",
-              cursor: "ns-resize",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-              transition: "all 0.2s ease",
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = "var(--aws-border)";
-              const grip = e.currentTarget.firstChild as HTMLElement;
-              if (grip) grip.style.background = "var(--aws-text-dark)";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = "var(--aws-bg-light)";
-              const grip = e.currentTarget.firstChild as HTMLElement;
-              if (grip) grip.style.background = "var(--aws-text-light)";
-            }}
-          >
-            <div
-              style={{
-                width: "40px",
-                height: "2px",
-                background: "var(--aws-text-light)",
-                borderRadius: "2px",
-                boxShadow: "0 1px 0 rgba(255,255,255,0.8)",
-                transition: "all 0.2s ease",
-              }}
-            />
-          </div>
+          />
         </div>
       )}
 
@@ -627,7 +440,7 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
         }
       >
         <p>The entry is removed from the configuration file. No folder and no file on the disk is touched.</p>
-        <p style={{ overflowWrap: "anywhere" }}>
+        <p className="row-remove-details">
           Source: <code>{item.source || "not set"}</code>
           <br />
           Destination: <code>{item.target || "not set"}</code>

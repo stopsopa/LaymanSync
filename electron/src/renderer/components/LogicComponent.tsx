@@ -2,6 +2,7 @@ import { type FC } from "react";
 import type { RowState, RowPreflight, BatchSummary } from "./Wizard";
 import type { MainOptionalTypes } from "../../tools/commonTypes";
 import { moveItem } from "../tools/moveItem";
+import { describeDeleted } from "../tools/logLines";
 
 type LogicComponentProps = {
   toConfig: () => void;
@@ -15,6 +16,8 @@ type LogicComponentProps = {
   // called before every change of the list of entries, results of the previous run are dropped then
   onConfigMutated: () => void;
   onStart: () => void;
+  // the same batch with rclone --dry-run: shows what would be copied and deleted, changes nothing
+  onPreview: () => void;
   // kills the running rclone, entries after it are not started
   onStop: () => void;
   isStopping: boolean;
@@ -25,11 +28,11 @@ type LogicComponentProps = {
 
 import { useConfigManager } from "../tools/ConfigManager";
 import RowCRUDComponent from "./RowCRUDComponent";
-import { Tip, tipTarget, useTipId } from "./Tip";
+import { Tip } from "./Tip";
+import { tipTarget, useTipId } from "./tipTarget";
 import { DANGER_BUTTON } from "./StartConfirmation";
 
 const LogicComponent: FC<LogicComponentProps> = ({
-  toConfig: _toConfig,
   isSyncing,
   rowStates,
   dirExistence,
@@ -38,6 +41,7 @@ const LogicComponent: FC<LogicComponentProps> = ({
   problemsCount,
   onConfigMutated,
   onStart,
+  onPreview,
   onStop,
   isStopping,
   summary,
@@ -48,9 +52,12 @@ const LogicComponent: FC<LogicComponentProps> = ({
   // rclone copy for everything, or rclone sync (= with delete) for at least one entry
   const startLabel = data.some((o) => o.delete) ? "Start Sync" : "Start Copy";
 
+  const deletedText = summary ? describeDeleted(summary.deletedFiles, summary.deletedDirectories) : "";
+
   const tipReset = useTipId();
   const tipStart = useTipId();
   const tipStop = useTipId();
+  const tipPreview = useTipId();
 
   const startDisabled = isSyncing || data.length === 0 || !canStart;
 
@@ -90,82 +97,67 @@ const LogicComponent: FC<LogicComponentProps> = ({
   };
 
   return (
-    <div className="wizard-step-content" style={{ padding: "20px" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
-        <div>
-          <h3 className="section-title" style={{ margin: 0 }}>
-            Sync Configurations
-          </h3>
-          <p style={{ margin: "5px 0 0 0" }}>
-            <strong>Source of truth:</strong> {path || "No file selected"}
-          </p>
-        </div>
-        <div style={{ display: "flex", gap: "10px" }}>
-          <button type="button" onClick={handleAddItem} disabled={isSyncing}>
+    <div className="logic-root">
+      <div className="logic-scroll">
+        <div className="logic-header">
+          <div>
+            <h3 className="section-title">Sync Configurations</h3>
+            <p>
+              Source of truth: <code>{path || "No file selected"}</code>
+            </p>
+          </div>
+          <button type="button" onClick={handleAddItem} disabled={isSyncing} style={{ flexShrink: 0 }}>
             + Add New Entry
           </button>
         </div>
-      </div>
 
-      {summary && (
-        <div
-          role="status"
-          className={`batch-summary ${summary.failed > 0 ? "failed" : summary.stopped + summary.skipped > 0 ? "stopped" : "ok"}`}
-        >
-          <strong>Finished:</strong> {summary.done} succeeded
-          {summary.failed > 0 && <>, {summary.failed} failed</>}
-          {summary.stopped > 0 && <>, {summary.stopped} stopped</>}
-          {summary.skipped > 0 && <>, {summary.skipped} not started</>}
-          {summary.failed > 0 && <>. The reason is in red in each failed entry.</>}
-        </div>
-      )}
-
-      <div className="config-list-container" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-        {data.length === 0 ? (
+        {summary && (
           <div
-            style={{
-              padding: "40px",
-              textAlign: "center",
-              background: "#f9f9f9",
-              borderRadius: "8px",
-              border: "2px dashed #ddd",
-              color: "#888",
-            }}
+            role="status"
+            className={`batch-summary ${summary.failed > 0 ? "failed" : summary.stopped + summary.skipped > 0 ? "stopped" : "ok"}`}
           >
-            No configuration entries found in this file. Click "Add New Entry" to get started.
+            <strong>{summary.preview ? "Preview finished, nothing was changed:" : "Finished:"}</strong> {summary.done}{" "}
+            {summary.preview ? "would succeed" : "succeeded"}
+            {summary.failed > 0 && <>, {summary.failed} failed</>}
+            {summary.stopped > 0 && <>, {summary.stopped} stopped</>}
+            {summary.skipped > 0 && <>, {summary.skipped} not started</>}
+            {summary.failed > 0 && <>. The reason is in red in each failed entry.</>}
+            {deletedText && (
+              <div className="batch-summary-deleted">
+                {summary.preview ? "Would be deleted" : "Deleted"} from the destinations: {deletedText}. The lines are
+                red in the logs of the entries.
+              </div>
+            )}
           </div>
-        ) : (
-          data.map((item, index: number) => (
-            <RowCRUDComponent
-              key={index}
-              item={item}
-              index={index}
-              onUpdate={handleUpdateItem}
-              onRemove={handleRemoveItem}
-              onMove={handleMoveItem}
-              isSyncing={isSyncing}
-              state={rowStates[index]}
-              dirExistence={dirExistence[index]}
-              preflight={preflight[index]}
-            />
-          ))
         )}
+
+        <div className="config-list-container">
+          {data.length === 0 ? (
+            <div className="logic-empty">
+              No configuration entries found in this file. Click "Add New Entry" to get started.
+            </div>
+          ) : (
+            data.map((item, index: number) => (
+              <RowCRUDComponent
+                key={index}
+                item={item}
+                index={index}
+                onUpdate={handleUpdateItem}
+                onRemove={handleRemoveItem}
+                onMove={handleMoveItem}
+                isSyncing={isSyncing}
+                state={rowStates[index]}
+                dirExistence={dirExistence[index]}
+                preflight={preflight[index]}
+              />
+            ))
+          )}
+        </div>
       </div>
 
-      <div
-        style={{
-          marginTop: "30px",
-          borderTop: "1px solid #eee",
-          paddingTop: "20px",
-          display: "flex",
-          justifyContent: "flex-end",
-          gap: "12px",
-          alignItems: "center",
-          position: "relative",
-        }}
-      >
+      <div className="logic-actions">
         {!isSyncing && problemsCount > 0 && (
-          <div role="alert" style={{ marginRight: "auto", color: "#d93025", fontSize: "0.9rem", fontWeight: 600 }}>
+          <div role="alert" className="logic-actions-problem">
             {problemsCount === 1 ? "1 entry has" : `${problemsCount} entries have`} a problem (described in red in the
             entry). Fix it to enable Start.
           </div>
@@ -200,9 +192,19 @@ const LogicComponent: FC<LogicComponentProps> = ({
           </>
         )}
 
+        <span {...tipTarget(tipPreview)} style={{ display: "inline-block" }}>
+          <button type="button" className="secondary" onClick={onPreview} disabled={startDisabled}>
+            Preview (dry run)
+          </button>
+        </span>
+        <Tip id={tipPreview}>
+          Runs all entries without changing anything: the log of each entry lists what would be copied and, with delete
+          enabled, what would be deleted.
+        </Tip>
+
         <span {...tipTarget(tipStart)} style={{ display: "inline-block" }}>
           <button type="button" onClick={onStart} disabled={startDisabled} style={{ minWidth: "140px" }}>
-            {isSyncing ? "Syncing..." : startLabel}
+            {isSyncing ? "Running..." : startLabel}
           </button>
         </span>
         <Tip id={tipStart}>

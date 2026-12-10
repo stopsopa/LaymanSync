@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import './Footer.css';
-import { Tip, tipTarget, useTipId } from './Tip';
+import { Tip } from './Tip';
+import { tipTarget, useTipId } from './tipTarget';
 import versionData from '../version.json';
 
 const Footer: React.FC = () => {

@@ -39,8 +39,8 @@ else
   npx electron-builder --win "--${ARCH_NAME}" --publish never
 fi
 
-# ls -R "release/mac-arm64/WebMCompressor.app/Contents/Resources/bin"
-# What to look for: You should see darwin/arm64/ffprobe and darwin/x64/ffprobe (and the same for ffmpeg).
+# ls -R "release/mac-arm64/LaymanSyncBulk.app/Contents/Resources/bin"
+# What to look for: You should see darwin/arm64/rclone (or darwin/x64/rclone).
 
 # then I should run
-# ./release/mac-arm64/WebMCompressor.app/Contents/MacOS/WebMCompressor
+# ./release/mac-arm64/LaymanSyncBulk.app/Contents/MacOS/LaymanSyncBulk

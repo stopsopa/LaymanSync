@@ -1,4 +1,8 @@
-# WebM Compressor - Development Plan
+# LaymanSync - Development Plan
+
+> Historical document: the plan the first version (one pair of directories, branch `main`) was built from,
+> by remodelling the WebM Compressor application. It is not kept up to date. For the current state see
+> [README.md](README.md), and for the bulk version [PLAN_MULTIPLE.md](PLAN_MULTIPLE.md).
 
 ## Project Overview
 
@@ -96,7 +100,7 @@ and on the left side (also repurpose) let's version of rclone bundled with the a
   - Status: AWS Green for success, AWS Red for errors.
 - **Spacing**: Generous padding and consistent alignment.
 - **Interactivity**: Hover states for buttons and rows, smooth modal transitions.
-- ffmpeg embedded in the app.
+- rclone embedded in the app.
 
 # final touch
 

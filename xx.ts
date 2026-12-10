@@ -92,6 +92,7 @@ cat <<EEE
 
 -- TESTS --
 
+  xx lint                  eslint of electron/ (also in the pipeline: 0 errors required)
   /bin/bash ts.sh --test   unit tests (xx test prints the commands)
   xx e2e                   end to end tests: builds, starts the real app and clicks through it on temporary
                            directories (config validation, pre-flight, copy, delete dialog, Stop, quit during a sync)
@@ -99,11 +100,9 @@ cat <<EEE
 
 -- RELEASE --
 
-  xx publish               new tag (patch / minor / major) pushed: github actions build and publish the release
-                           (before it: section "## <new tag>" in changelog.md)
-                           the only way to release, the script behind it: tag.sh (instruction at its top)
-  xx "release notes preview" v2.2.3
-                           the body of the release page for that tag, without releasing
+  by semantic-release in the github pipeline (job "Bump Version", after the Prod Gate is approved).
+  The version comes from the commit messages: fix: = patch, feat: = minor,
+  footer "BREAKING CHANGE: ..." = major. See .github/workflows/README.md
 
 EEE
 
@@ -169,6 +168,15 @@ EEE
 `,
       description: `test`,
       confirm: false,
+    },
+    [`lint`]: {
+      command: `
+set -e
+
+cd electron
+NODE_OPTIONS="" npm run lint
+`,
+      description: `eslint of electron/ - the same check the github pipeline does (errors and warnings fail)`,
     },
     [`e2e`]: {
       command: `
@@ -320,26 +328,6 @@ else
     exit 1
 fi
 `,
-      confirm: false,
-    },
-    [`release notes preview`]: {
-      command: `
-set -e
-
-TAG="\${1:-v0.0.0}"
-
-# the same call the release workflow does (.github/workflows/release.yml, job create-release)
-/bin/bash bash/release_notes.sh "\${TAG}" stopsopa/LaymanSync "\$(git rev-parse --abbrev-ref HEAD)"
-`,
-      description: `print the body of the github release page. Optional argument: tag, to see its section of changelog.md, e.g. xx "release notes preview" v2.2.3`,
-      confirm: false,
-    },
-    [`publish`]: {
-      command: `
-set -e
-/bin/bash tag.sh "\$@"
-`,
-      description: `create and push new tag (choose patch / minor / major, or: xx publish patch), github actions will build and publish the release`,
       confirm: false,
     },
     ...setup,

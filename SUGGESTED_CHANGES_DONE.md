@@ -4,6 +4,17 @@ Items moved here from [SUGGESTED_CHANGES.md](SUGGESTED_CHANGES.md) once they are
 
 Status: **solved** = implemented, **put aside** = deliberately not done (reason is given in the section).
 
+## Open questions (need your decision)
+
+Collected from the sections below, nothing else is open.
+
+| From | Question |
+|------|----------|
+| SC-08 | Keep the complete log of a run in a file ("Open full log")? Today only the last 2000 lines of each entry exist. |
+| SC-11 | Should rclone remotes (`name:path`) be supported at all? The UI can't enter one, the code path is still there. |
+| SC-13 | The sandbox is on. Not run on macOS x64, Windows, the packaged app and dev mode: try them. |
+| SC-18 | Portable Windows build: keep or remove? It is still built and on the download page. |
+
 | ID | Title | Status | Date | Severity | Short description |
 |----|-------|--------|------|----------|-------------------|
 | [SC-01](#sc-01) | Folder dropped next to a dropzone corrupts the config | solved | 2026-12-09 | Critical | Dropping a folder on a card outside the dropzone deleted the first entry, wrote `null` into the config and crashed the UI on every start. |
@@ -17,6 +28,14 @@ Status: **solved** = implemented, **put aside** = deliberately not done (reason 
 | [SC-09](#sc-09) | Errors are shown in developer language, no batch summary | solved | 2026-12-10 | Medium | Messages like `generateRcloneParams.ts error: ENOENT...`; "Execute" showed a tick even when rows failed. |
 | [SC-10](#sc-10) | Config write failures are silent, new config is not created | solved | 2026-12-10 | Medium | A failed write looked like a UI that ignores clicks; "Create New" did not create the file. |
 | [SC-11](#sc-11) | Windows paths skip validation | solved | 2026-12-10 | Medium | `C:\...` contains a colon and was treated as an rclone remote, so no checks ran on Windows. |
+| [SC-12](#sc-12) | Unused remote script loaded from a CDN | solved | 2026-12-10 | Medium | `index.html` loaded the Ace editor loader pointing at cdnjs; nothing used it. |
+| [SC-13](#sc-13) | Electron security hardening | solved | 2026-12-10 | Medium | `webSecurity: false`, sandbox disabled, IPC that read/wrote any path, unchecked `openExternal`, `exec` with a string, no CSP. |
+| [SC-14](#sc-14) | Dead code and leftovers from WebMCompressor / single mode | solved | 2026-12-10 | Low | About 15 unused components, ffmpeg dependencies and types, `setup.json`, a 518 KB image, stray root files. |
+| [SC-15](#sc-15) | Lint is red and not part of CI | solved | 2026-12-10 | Low | 49 ESLint errors; pipeline ran tests and build only; duplicated `window.electronAPI` typings. |
+| [SC-16](#sc-16) | No tests for renderer/main logic | solved | 2026-12-10 | Low | Only the frozen tools were tested. |
+| [SC-17](#sc-17) | Dry-run preview (feature) | solved | 2026-12-10 | Low | "Preview" action which runs everything with `--dry-run`. |
+| [SC-18](#sc-18) | Docs and packaging metadata out of date | solved | 2026-12-10 | Low | README described single-pair mode, config format undocumented, mac category "video", "Reveal in Finder" on Windows. |
+| [SC-19](#sc-19) | Small robustness items | solved | 2026-12-10 | Low | Final progress condition inverted, timers not cleared, no single-instance lock, noisy CLI entry in tools. |
 
 ---
 
@@ -524,3 +543,317 @@ Decide separately whether remotes should be supported in this app at all. If not
 **Verification.** Unit tests pass on macOS. **Not run on Windows**: there is no Windows machine in the tests, the behaviour there is derived from the code.
 
 **Left open.** Whether rclone remotes should be supported at all (the UI can't enter one) was not decided, the remote branch is still there.
+
+---
+
+<a id="sc-12"></a>
+### SC-12 - Unused remote script loaded from a CDN
+
+**Status:** solved (2026-12-10) | **Severity:** Medium | **Where:** `electron/index.html:8-12`, `electron/public/ace-web-component.js` (867 lines)
+
+**Problem.** `index.html` loads `/ace-web-component.js` with `data-main-ace="https://cdnjs.cloudflare.com/ajax/libs/ace/1.43.3/ace.min.js"`. No `<ace-editor>` element or import exists anywhere in `electron/src`. It is shipped in every build, and if the loader ever fetches the URL the app executes third-party code inside a window that has file read/write IPC (see SC-13). It also ties a local-only tool to the network.
+
+**Fix.** Delete the `<script>` block from `electron/index.html` and delete `electron/public/ace-web-component.js`. If a JSON editor for the config is planned, bundle Ace through npm instead of a CDN.
+
+**Verify.** `npm run build` passes, app starts with the network disabled, DevTools Network tab shows no external requests.
+
+**Decision.** Two routes were on the table: A) remove it, B) keep Ace and serve it locally (the `ace-builds` package, the right one of its four builds copied whole next to the loader). Chosen on 2026-12-10: **A, remove**. Ace is not used by any screen of the app.
+
+**What was done.**
+
+- The `<script src="/ace-web-component.js" data-main-ace="https://cdnjs...">` block removed from `electron/index.html`.
+- `electron/public/ace-web-component.js` deleted (867 lines).
+
+**Verification.**
+
+- No reference to `ace-web-component`, `cdnjs` or `data-main-ace` is left in `electron/src`, `electron/index.html`, the built `electron/dist` and `.github`.
+- Build passes, `xx e2e` passes (51 checks in 9 scenarios): the app starts and works without the script.
+- Not done: the check in DevTools (Network tab) that the running app makes no external request at all.
+
+**Left open.** `CommandModal.tsx` (dead code of WebMCompressor, listed in SC-14) still contains an `<ace-editor>` tag. Nothing renders that component; with the loader gone the tag would be an empty unknown element.
+
+---
+
+<a id="sc-13"></a>
+### SC-13 - Electron security hardening
+
+**Status:** solved (2026-12-10) | **Severity:** Medium | **Where:** `electron/src/main/main.ts:14-16, 34, 136, 148-150, 158-181`, `electron/index.html`
+
+**Problem.** Individually small, together they remove most of Electron's safety net:
+
+| Line | Setting | Risk |
+|------|---------|------|
+| `main.ts:14-16` | `no-sandbox`, `disable-gpu-sandbox`, `disable-setuid-sandbox` | Renderer runs unsandboxed. The comment says it prevents crashes on macOS; that was for the previous app's ffmpeg setup and is probably obsolete. |
+| `main.ts:34` | `webSecurity: false` | Disables same-origin policy. Nothing in the app needs it (all content is local). |
+| `main.ts:158-181` | `file:read-json-sync`, `file:write-json-sync` | Renderer can read any JSON and **write any path** on disk with the user's rights. |
+| `main.ts:148-150` | `shell.openExternal(url)` | Any scheme is opened (`file:`, custom protocol handlers). |
+| `main.ts:136` | ``execAsync(`"${rclonePath}" version`)`` | Shell string; breaks or injects when the install path contains quotes or `$`. |
+| `index.html` | no Content-Security-Policy | Nothing limits script sources. |
+
+There is no remote content today (after SC-12), so exploitation needs another bug first. But the fixes are cheap.
+
+**Fix.**
+
+1. Remove the three `appendSwitch` lines and `webSecurity: false`; add `sandbox: true` to `webPreferences`. Test on both macOS architectures and Windows. If a crash returns, re-add only the specific switch with a comment naming the crash.
+2. Narrow the file IPC. The renderer needs exactly two files: the config and `last-config-path.json`.
+   - Keep the last-path file entirely in main: `config:getLastPath` / `config:setLastPath` (this also removes the path-separator guess in `ConfigManager.ts:18`).
+   - Main keeps a `Set<string>` of paths the user approved through `dialog:openFile`, `dialog:saveFile`, a drop (`getPathForFile` result passed through a new `config:approvePath`), or the restored last path. `config:read` / `config:write` reject anything else and anything not ending in `.json`.
+3. `openExternal`: `const u = new URL(url); if (u.protocol !== "https:") return;` and optionally an allow-list of `github.com` and `rclone.org`.
+4. `execFile(rclonePath, ["version"])` (promisified) instead of `exec`.
+5. Add to `index.html` head:
+   ```html
+   <meta http-equiv="Content-Security-Policy"
+         content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+   ```
+   In dev, Vite needs `connect-src ws://localhost:5173` and inline scripts for React refresh; inject the strict policy only in the production build (Vite `transformIndexHtml` plugin) or set it from main with `session.defaultSession.webRequest.onHeadersReceived` when `!isDev`.
+6. Block navigation and new windows: `mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }))` and `will-navigate` -> `preventDefault()` unless the URL is the app's own.
+
+**Verify.** App works packaged on macOS and Windows. In DevTools, `window.electronAPI.writeJsonSync("/tmp/x.json", {})` (or its replacement) is rejected.
+
+**What was done.** All six points.
+
+1. `main.ts`: the three `no-sandbox` switches and `webSecurity: false` removed, `sandbox: true` added.
+2. File access of the page narrowed. The generic `file:read-json-sync` / `file:write-json-sync` (any path) and `app:getUserDataPath` are gone. New: `config:read-sync`, `config:write-sync`, `config:get-last-path`, `config:set-last-path`, `config:approve-dropped`.
+   - Main keeps the set of approved config files: picked in the open / save dialog, dropped on the window, or restored from the previous start. Only `.json`. Everything else is refused.
+   - A dropped file is approved by the preload script from the real `File` object of the drop (`getPathForConfigFile`), so the page can't approve a path it made up. This is stricter than the `config:approvePath` proposed above.
+   - The last-path file is handled completely in main, the renderer never sees its path. `ConfigManager` restores the last config synchronously now (which also removes the timing behind the race fixed with SC-08).
+3. `openExternal`: only `https:` and only `github.com` / `rclone.org` (and their subdomains).
+4. `execFile(rclonePath, ["version"])` instead of `exec` with a string.
+5. Content-Security-Policy as a `<meta>` tag, added only to the production build by a small plugin in `vite.config.ts`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'`. Dev mode has no CSP (hot reload of Vite needs inline scripts and a websocket).
+6. `setWindowOpenHandler` denies every new window, `will-navigate` is refused unless the url is the app itself.
+
+**Verification.** New end to end scenario "security" in the real app (macOS arm64, built app):
+
+- `readJsonSync`, `writeJsonSync`, `getUserDataPath` are not in `window.electronAPI`.
+- Writing a `.json` the user did not pick is refused and the file is not created; reading it gives nothing; it can't be stored as the last config. The picked config can still be written.
+- `window.open` returns null and no second window appears; `location.href = "https://example.com/"` leaves the app where it was.
+- `new Function(...)` is blocked and an injected inline script does not run (CSP).
+- Scenario "no errors in the console": no CSP violation or other error during all the other scenarios.
+- The whole suite passes with the sandbox on.
+
+**Not verified.** macOS x64, Windows, the packaged (dmg / exe) app and dev mode (`xx "app dev"`) were not run after this change. The old comment said the sandbox was switched off "to prevent crashes on macOS": no crash on macOS arm64. If one returns elsewhere, add back only the one switch which fixes it.
+
+**Left open.** `sync:start`, `directory:exists`, `directory:reveal` and `sync:preflight` still take any path from the page. That is what the app does for a living (the user picks folders), narrowing it would need the same "approved by a dialog or a drop" bookkeeping for directories.
+
+---
+
+<a id="sc-14"></a>
+### SC-14 - Dead code and leftovers from WebMCompressor / single mode
+
+**Status:** solved (2026-12-10) | **Severity:** Low | **Where:** see list
+
+**Problem.** The app renders `App -> NewComponent -> Wizard -> ConfigComponent / LogicComponent -> RowCRUDComponent`, plus `Footer`, `ConfigFile`, `DropzoneFile`, `DropzoneDirectory`, `ConfirmationModal`. Everything below is not reachable from `App.tsx` but is still compiled, linted (it accounts for a good part of the 49 errors) and shipped.
+
+Not referenced by the running app:
+
+- Single-pair UI: `PreviousComponent.tsx`, `DirectorySelector.{tsx,css}`, `DirectoryDisplay.{tsx,css}`, `DeleteModeToggle.{tsx,css}`, `SyncProgress.{tsx,css}`, `LogViewer.{tsx,css}`, `StatusModal.{tsx,css}`
+- WebMCompressor: `FileList.{tsx,css}`, `EditModal.{tsx,css}`, `GlobalSettings.tsx`, `SettingsForm.{tsx,css}`, `CommandModal.{tsx,css}` (its `<ace-editor>` has no script behind it since SC-12), `RejectionModal.{tsx,css}`, `renderer/types/index.ts`, `renderer/columnWidths.ts`
+- Since the move to gcp-css and the popover modal (2026-12-10): `ConfirmationModal.{tsx,css}`, the `.aws-button*` and `.modal-*` rules in `index.css`, `.next-step-button` / `.create-new-button` in `ConfigFile.css`, `.wizard-button` in `Wizard.css`
+- Main: `main/bins.ts` (`getRclonePath` is never imported), `main/types.d.ts` (ffmpeg/ffprobe module declarations)
+- Packaging: `electron/setup.json` (ffmpeg settings; listed in `build.files` in `electron/package.json` and in the artifact paths of `pipeline.yml` and `release.yml`), dependencies `@ffmpeg/ffmpeg` and `@ffmpeg/util`
+- Repo: `electron/Gemini_Generated_Image_uz0gi6uz0gi6uz0g.png` (518 KB, unreferenced), root `stream.ts` (scratch script, has type errors), root `yarn.lock` next to `package-lock.json`
+- `.gitignore` ignores `/public/` while `public/download.html` is tracked (probably generated by `.github/generate_download_helper`; either untrack it or drop the ignore rule)
+- Comments still naming WebMCompressor/ffprobe: `electron/test-closest-to-ci-cd.sh:42-46`, `PLAN.md:1`
+
+**Decision needed.** `PLAN_MULTIPLE.md` says "don't touch PreviousComponent.tsx and anything which is child of this". If the single-pair UI is kept as a reference on the `main` branch, it can be removed here; if you want both modes in one app, wire it in as a tab instead of leaving it dormant.
+
+**Fix.** Delete in small commits, after each one run `cd electron && npx tsc -b && npm run build`:
+
+1. WebMCompressor leftovers (no decision needed).
+2. `bins.ts`, `types.d.ts`, `setup.json` + its three references, ffmpeg dependencies (`npm uninstall @ffmpeg/ffmpeg @ffmpeg/util`).
+3. Stray repo files.
+4. Single-pair UI (after the decision above).
+
+Also rename `NewComponent` (it is only a wrapper `div`) or inline it into `App.tsx`, and fix the `configWizzardStep` typo.
+
+**Verify.** Build and package still work; `npx eslint .` error count drops.
+
+**Decision.** "remove" (2026-12-10), taken as: everything listed, including the single-pair UI (`PreviousComponent.tsx` and its children). It still exists on branch `main`.
+
+**What was done.**
+
+- Deleted, single-pair UI: `PreviousComponent.tsx`, `DirectorySelector`, `DirectoryDisplay`, `DeleteModeToggle`, `SyncProgress`, `LogViewer`, `StatusModal` (each `.tsx` + `.css`).
+- Deleted, WebMCompressor: `FileList`, `EditModal`, `SettingsForm`, `CommandModal`, `RejectionModal` (`.tsx` + `.css`), `GlobalSettings.tsx`, `renderer/types/index.ts`, `renderer/columnWidths.ts`.
+- Deleted, replaced since: `ConfirmationModal.{tsx,css}` (the popover modal is used).
+- Deleted, main: `main/bins.ts`, `main/types.d.ts`.
+- Deleted, packaging: `electron/setup.json` and its three references (`build.files` in `electron/package.json`, artifact paths in `pipeline.yml` and `release.yml`); dependencies `@ffmpeg/ffmpeg`, `@ffmpeg/util` (lockfile: removals only).
+- Deleted, repo: `electron/Gemini_Generated_Image_uz0gi6uz0gi6uz0g.png`, root `stream.ts`, root `yarn.lock`.
+- Unused CSS rules removed (found by comparing class names with the remaining components): `.aws-button*`, `.modal-*`, `.close-btn` in `index.css`; `.next-step-button`, `.selected-config-info` in `ConfigFile.css`; `.wizard-button`, `.wizard-footer` in `Wizard.css`; six leftovers in `NewComponent.css`; `.separator` in `Footer.css`.
+- `public/download.html` is no longer tracked (it is generated by the pages workflow and `/public/` is in `.gitignore`). The file stays on the disk.
+- `ffmpeg*.log` removed from `.gitignore`; comments in `electron/test-closest-to-ci-cd.sh` name LaymanSyncBulk and rclone.
+- Typo `configWizzardStep` -> `configWizardStep`.
+
+**Verification.** All typechecks, lint, unit tests and `xx e2e` pass after the removal. `npm ci --dry-run` accepts the lockfile.
+
+**Not done.** `NewComponent` was not renamed nor inlined into `App.tsx` (it holds the drop guard and the error boundary now, and `PLAN_MULTIPLE.md` refers to it by name). `PLAN.md` got a note that it is a historical document (SC-18), its text about WebM Compressor was left.
+
+---
+
+<a id="sc-15"></a>
+### SC-15 - Lint is red and not part of CI
+
+**Status:** solved (2026-12-10) | **Severity:** Low | **Where:** `electron/eslint.config.js`, `.github/workflows/pipeline.yml` (job `test-and-build`), many files
+
+**Problem.** `npx eslint .` reports 49 errors and 2 warnings; the pipeline runs unit tests and the build but not lint, so the number only grows. Main groups:
+
+- `no-explicit-any` (most of them), including `window.electronAPI as any` in `Wizard.tsx:31`
+- `react-hooks/set-state-in-effect` in `RowCRUDComponent.tsx:141-147`
+- `ban-ts-comment` at `RowCRUDComponent.tsx:420` (`anchorName` is set but never used by any CSS; remove the property and the comment)
+- unused imports/variables, several inside the frozen tools dir (`driveCompression.ts:8`, `driveCompressionMultiple.ts:1`, tests)
+- `electron/eslint.config.js` ignores only `dist`; add `dist-electron`, `release`, `coverage`, `public`
+- `globals.browser` is applied to main/preload/tools; add a second block with `globals.node` for `src/main`, `src/preload`, `src/tools`
+
+Related type-safety gap: the `window.electronAPI` interface is declared twice (`preload.ts:63-83` and `renderer/vite-env.d.ts:3-23`) and must be edited in both places. That is why `Wizard.tsx` casts to `any`.
+
+**Fix.**
+
+1. Do SC-14 first (removes a share of the errors for free).
+2. Create `electron/src/shared/electronApi.d.ts` (or `.ts` exporting `type ElectronAPI`) and reference it from both `preload.ts` and `vite-env.d.ts`; type the progress payload as `ProgressData` instead of `any`.
+3. Fix the remaining renderer/main errors. For the auto-expand effect derive the default from status and keep only the user's override in state:
+   ```ts
+   const [userToggle, setUserToggle] = useState<boolean | null>(null);
+   const autoExpanded = state?.status === "running" || state?.status === "done" || state?.status === "error";
+   const isLogsExpanded = userToggle ?? autoExpanded;
+   ```
+4. Tools dir: either fix the unused imports (needs unfreeze) or add an override that downgrades those rules to warnings for `src/tools/**`.
+5. Add to `pipeline.yml` after "Run Tests": `cd electron && npm run lint`.
+6. Optional: add `"typecheck": "node scripts/generate-version.js && tsc -b"` and run it in CI before the build for a faster failure.
+
+**Verify.** `npm run lint` exits 0 locally and in CI.
+
+**What was done.**
+
+1. SC-14 first, as proposed.
+2. New `electron/src/shared/electronApi.ts`: the one definition of `window.electronAPI`. `preload.ts` implements it (the object given to `contextBridge` has that type), `vite-env.d.ts` declares the window with it. The progress payload is `ProgressData`, no `any`.
+3. Renderer and main fixed: `any` replaced, unused variables removed, the auto-expand of logs is derived from the status (only the click of the user is state), helpers of `Tip.tsx` moved to `tipTarget.ts` (a file with a component exports only components).
+4. `electron/eslint.config.js`: ignores `dist`, `dist-electron`, `release`, `coverage`, `e2e/out`, `public` and the copied `components/popover`; a second block with node globals for `src/main`, `src/preload`, `src/tools`; for the frozen `src/tools` the two rules are warnings.
+5. `pipeline.yml`: step "Lint" (`npm run lint`) before the unit tests. Locally: `xx lint`.
+
+**Result.** `npm run lint`: 0 errors, 12 warnings (was 49 errors, 2 warnings). All 12 warnings are in `electron/src/tools`.
+
+**Not done.** The optional `typecheck` script in CI (the build step already runs `tsc -b`). The 12 warnings in the frozen dir were not fixed.
+
+---
+
+<a id="sc-16"></a>
+### SC-16 - No tests for renderer/main logic
+
+**Status:** solved (2026-12-10) | **Severity:** Low | **Where:** `electron/src/renderer/tools`, `electron/src/main`
+
+**Problem.** The four test files cover only `electron/src/tools`. The bugs in SC-01, SC-02, SC-03 and SC-04 all sit in untested glue code. `ts.sh --test` already runs any `*.test.ts` with node's runner, so adding tests costs nothing in tooling as long as the logic is in pure functions without `window`/`electron` imports.
+
+**Update 2026-12-10.** End to end tests exist now: `xx e2e` (`electron/e2e/e2e.sh`, scenarios in `electron/e2e/harness.mjs`), also a job in `pipeline.yml` and `release.yml`. They start the real app and cover SC-02 .. SC-06 through the UI. What is left of this item are the unit tests below.
+
+**Fix.** While fixing the items above, extract and test:
+
+- ~~`validateConfig(raw)` (SC-02)~~ - done with SC-02 (`electron/src/renderer/tools/validateConfig.test.ts`).
+- ~~`moveItem(list, from, to)` (SC-01)~~ - done with SC-01 (`electron/src/renderer/tools/moveItem.test.ts`).
+- ~~`detectOverlap(source, target)` (SC-04)~~ - done with SC-04 (`electron/src/main/preflight.test.ts`).
+- ~~`humanizeError(raw, ctx)` (SC-09)~~ - done with SC-09 (`electron/src/main/humanizeError.test.ts`).
+- ~~`parseProgressPercent(line)` (SC-07)~~ - done with SC-07 (`electron/src/tools/parseProgress.test.ts`).
+
+Place them next to the code (`*.test.ts`); check that `tsconfig.app.json` / `tsconfig.main.json` exclude `**/*.test.ts` so they are not bundled.
+
+**Verify.** `/bin/bash ts.sh --test` shows the new suites; coverage threshold in `node.config.json` (60% lines) still passes.
+
+**What was done.** Every function of the list is extracted and unit tested (each with the item which needed it):
+
+| Function | File | Tests |
+|----------|------|-------|
+| `validateConfig` | `renderer/tools/validateConfig.ts` | 5 |
+| `moveItem` | `renderer/tools/moveItem.ts` | 4 |
+| `detectOverlap`, `preflight` | `main/preflight.ts` | 12 |
+| `humanizeError` | `main/humanizeError.ts` | 5 |
+| `parseProgressPercent`, `isStatsLine` | `tools/parseProgress.ts` | 5 |
+| `LogStore` (not in the list) | `renderer/tools/logStore.ts` | 6 |
+
+Test files are excluded from the builds (`tsconfig.app.json`, `tsconfig.main.json`, `tsconfig.electron.json`).
+
+On top of that the end to end suite (`xx e2e`, `electron/e2e/harness.mjs`), which drives the real app and is what covers the glue code this item was about: 13 scenarios, 81 checks (config validation, security, tooltips, pre-flight, copy, delete dialog, preview, progress, log cap, errors and summary, Stop, console errors, close during a sync). In `pipeline.yml` and `release.yml`.
+
+**Verification.** `/bin/bash ts.sh --test` -> 62 pass, coverage 94% of lines (threshold 60%). `xx e2e` -> 81 checks pass, run several times in a row.
+
+**Not covered by any test.** Windows, the packaged app, drag & drop of real files and folders (a script can't drop a file), and the native dialogs themselves (replaced by stubs).
+
+---
+
+<a id="sc-17"></a>
+### SC-17 - Dry-run preview (feature)
+
+**Status:** solved (2026-12-10) | **Severity:** Low (suggestion) | **Where:** `electron/src/tools/generateRcloneParams.ts:97-100` (already supports it), `electron/src/main/main.ts`, `LogicComponent.tsx`
+
+**Idea.** The tools add `--dry-run` when `process.env.DRY_RUN` is set. A "Preview (dry run)" button next to Start would let a user see what a delete-enabled entry would remove before doing it. That is the single most useful safety feature for this audience and pairs with SC-05.
+
+**How.** Add `dryRun: boolean` to the `sync:start` payload. In main, set `process.env.DRY_RUN = "1"` before calling `driveCompression` and delete it in `finally` (works without touching the frozen dir because jobs run strictly one at a time; with unfreeze, pass it as a proper option instead). Mark the row as "PREVIEW FINISHED - nothing was changed" and keep the log expanded. Clear preview results before a real run.
+
+**Verify.** Preview on a delete-enabled entry lists "Skipped delete as --dry-run is set" lines and the target folder is unchanged.
+
+**What was done.**
+
+- `main.ts`: `sync:start` takes `dryRun`. `process.env.DRY_RUN` is set right before the job starts and removed in `finally`. The tools read it synchronously when the job starts and jobs run one at a time, so the frozen dir needed no change.
+- "Preview (dry run)" button next to Start (`LogicComponent.tsx`), disabled in the same cases as Start. No confirmation dialog for a preview: nothing can be deleted by it.
+- A row of a preview shows "PREVIEW: n%" and "PREVIEW FINISHED - NOTHING WAS CHANGED", the summary says "Preview finished, nothing was changed: ...", and step 2 gets no tick. The log of each entry lists what would be copied and deleted. Results of a preview are replaced by the next run.
+
+**Verification.** End to end scenario "preview" in the real app, entry with delete enabled and an extra file in the destination: no dialog, the extra file is still there, nothing was copied, the log has `--dry-run`, "extra.txt: Skipped delete as --dry-run is set" and "keep.txt: Skipped copy as --dry-run is set". The real run right after it copies and deletes (the dry run does not leak into it).
+
+---
+
+<a id="sc-18"></a>
+### SC-18 - Docs and packaging metadata out of date
+
+**Status:** solved (2026-12-10) | **Severity:** Low | **Where:** `README.md`, `PLAN.md`, `electron/package.json`, `RowCRUDComponent.tsx:334, 397`, `main.ts:82-84`
+
+**Problem.**
+
+- `README.md` describes the single source/destination app. The bulk workflow (config file, entries, order of execution, what delete does) and the JSON format are not documented; `electron/src/renderer/example.json` exists but is not linked.
+- `electron/package.json`: `mac.category` is `public.app-category.video` (should be `public.app-category.utilities`); `hardenedRuntime: true` has no effect without signing; the `portable` Windows target is still built although the last commits say "no portable" (confirm which is intended, `.github/generate_download_helper/config.ts` still lists it).
+- "Reveal in Finder" is shown on Windows too. `shell.showItemInFolder(dir)` opens the parent with the folder selected; for a directory `shell.openPath(dir)` (opens the folder itself) is usually what the user expects.
+- `PLAN.md` is titled "WebM Compressor - Development Plan" and mentions "ffmpeg embedded in the app".
+
+**Fix.** Add a "Bulk mode" section to the README with a screenshot, the config format and the meaning of `delete`; fix the category; decide on portable; expose `process.platform` through preload and label the button "Reveal in Finder" / "Show in Explorer".
+
+**What was done.**
+
+- `README.md`: new section "How it works (bulk mode)" (config file, entries, order, what delete does, preview, start, stop) and "Config file" with the format, a table of the fields and a link to `electron/src/renderer/example.json`. "Key Features" updated (many pairs, preview, checks before the start, stop; the look is the Google Cloud console, not AWS).
+- `electron/package.json`: `mac.category` is `public.app-category.utilities`.
+- The button is "Reveal in Finder" on macOS, "Show in Explorer" on Windows, "Open folder" elsewhere (`platform` exposed by the preload script). It opens the folder itself now (`shell.openPath`), not its parent with the folder selected.
+- `PLAN.md`: title "LaymanSync - Development Plan" + a note that it is a historical document; "ffmpeg embedded" -> "rclone embedded".
+- The name of the done file: settled earlier, it is `SUGGESTED_CHANGES_DONE.md`.
+
+**Not done / needs a decision.**
+
+- **Portable Windows build**: still built (`win.target` has `portable`) and still on the download page (`.github/generate_download_helper/config.ts`). The commit called "no portable" did not remove it, so it was left. Say if it should go.
+- `hardenedRuntime: true` left as it is (no effect without signing, harmless).
+- No screenshot of the bulk mode in the README (the video at the top is of the older version).
+- The button label and `openPath` were not run on Windows.
+
+---
+
+<a id="sc-19"></a>
+### SC-19 - Small robustness items
+
+**Status:** solved (2026-12-10) | **Severity:** Low | **Where:** see each
+
+1. **Final progress condition is inverted** - `main.ts:221`: the "pending" progress is sent only if 300 ms have passed since the last send, which is the case where nothing is pending. Track `lastProgressSentData` and send when `lastProgressData !== lastProgressSentData`. Cosmetic today because a finished row is drawn at 100%.
+2. **Timers not cleared** - `DropzoneDirectory.tsx:54` and `DropzoneFile.tsx:54` start a 3 s `setTimeout` that is never cleared on unmount or on a second error. Keep the id in a ref and clear it.
+3. **Dropzone duplication** - `DropzoneDirectory.tsx` and `DropzoneFile.tsx` are 95% identical; every instance also adds three `window` listeners. Extract a shared `useGlobalDragging()` hook (one listener set, shared state).
+4. **No single-instance lock** - two app instances can run two batches over the same folders. Add `app.requestSingleInstanceLock()` and focus the existing window on `second-instance`.
+5. **`file:exists` naming** - `main.ts:122` returns true only for directories; rename the channel and API to `directoryExists`.
+6. ~~**Sequential existence checks**~~ - done with SC-04 (`Promise.all` + request counter in `Wizard.tsx`).
+7. **Tools CLI entry (frozen dir)** - `tools/driveCompressionMultiple.ts:26` logs `process.argv` on import, line 39-44 swallows JSON parse errors and continues with an empty list, line 69 prefixes errors with the wrong file name. The file is compiled into the app by `tsconfig.main.json` although only the renderer copy is used.
+8. **`accentColor`/inline styles** - `RowCRUDComponent.tsx` is 700 lines, mostly inline style objects recreated on every render. Moving them to `RowCRUDComponent.css` (the project convention per `PLAN.md`: raw CSS files) would halve the file. Do this last; it is pure refactoring.
+
+**What was done.** All eight.
+
+1. **Final progress**: `main.ts` remembers the progress the renderer really got and sends the last one at the end when it was held back by the throttle (the condition was inverted).
+2. **Timers**: the 3 second error message of both dropzones clears its timer on a newer message and on unmount.
+3. **Dropzone duplication**: new `renderer/tools/useGlobalDragging.ts`, one set of window listeners shared by all dropzones (before: three listeners per dropzone, two dropzones per entry). The two components were not merged into one.
+4. **Single instance**: `app.requestSingleInstanceLock()`, a second start focuses the existing window. The lock belongs to the userData directory, so the end to end tests (their own userData) run next to the app.
+5. **Naming**: the channel is `directory:exists`, the API `directoryExists`.
+6. **Existence checks**: done with SC-04 (`Promise.all`, stale answers ignored).
+7. **Tools CLI entry (frozen dir)**: `tools/driveCompressionMultiple.ts` no longer logs `process.argv` on import, a config which is not valid JSON is an error, the error prefix names the right file. The file is excluded from the build of the app (`tsconfig.main.json`, `tsconfig.electron.json`): only the renderer copy is used.
+8. **Inline styles**: new `RowCRUDComponent.css`. The card gets state classes (`is-running`, `is-done`, `is-error`, `is-stopped`, `is-queued`, `is-syncing`), the progress and the height of the log are custom properties. The component went from about 650 to 450 lines. Left inline on purpose: the few overrides of gcp-css on buttons and on the checkbox (a class of this file would lose to its rules).
+
+**Verification.** Typecheck, lint, unit tests and `xx e2e` (81 checks) pass. The card was compared by a screenshot before and after point 8: no visible difference.
+
+**Not verified by a run.** Point 1 (needs a job ending within 300 ms of its last progress), point 2, the second-instance focus of point 4, and the drag highlight of point 3 (a script can't drag a real file over the window).

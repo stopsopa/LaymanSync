@@ -14,7 +14,7 @@
     "vite:dev": "node scripts/generate-version.js && vite",
     "electron:dev": "wait-on tcp:5173 && tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .",
     "dev": "concurrently \"npm run vite:dev\" \"npm run electron:dev\"",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "build": "node scripts/generate-version.js && tsc -b && vite build && tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json"
   },
   "build": {
@@ -25,7 +25,7 @@
     },
     "mac": {
       "icon": "public/icon.png",
-      "category": "public.app-category.video",
+      "category": "public.app-category.utilities",
       "target": [
         {
           "target": "dmg",
@@ -82,8 +82,7 @@
     },
     "files": [
       "dist-electron/**/*",
-      "dist/**/*",
-      "setup.json"
+      "dist/**/*"
     ],
     "publish": {
       "provider": "github",
@@ -91,8 +90,7 @@
     }
   },
   "dependencies": {
-    "@ffmpeg/ffmpeg": "^0.12.15",
-    "@ffmpeg/util": "^0.12.2",
+    "@fontsource/roboto": "^5.3.1",
     "clsx": "^2.1.1",
     "interestfor": "^1.0.14",
     "react": "^19.2.3",
@@ -100,6 +98,8 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@semantic-release/exec": "^7.1.0",
+    "@semantic-release/git": "^10.0.1",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.5",
     "@types/react-dom": "^19.2.3",
@@ -113,9 +113,21 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
+    "semantic-release": "^25.0.2",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.4",
     "vite": "^7.2.4",
     "wait-on": "^9.0.3"
+  },
+  "release": {
+    "branches": [
+      "main",
+      "multiple"
+    ],
+    "plugins": [
+      "@semantic-release/commit-analyzer",
+      "@semantic-release/release-notes-generator",
+      "@semantic-release/github"
+    ]
   }
 }

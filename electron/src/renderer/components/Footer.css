@@ -2,12 +2,12 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 16px;
-  background-color: #fafafa;
-  border-top: 1px solid #dadce0;
+  padding: 0 16px;
+  background: var(--gcp-surface);
+  border-top: 1px solid var(--gcp-line);
   font-size: 12px;
-  color: #5f6368;
-  height: 40px;
+  color: var(--gcp-text-secondary);
+  height: 32px;
   flex-shrink: 0;
 }
 
@@ -17,53 +17,29 @@
   gap: 8px;
 }
 
-.version-link {
-  color: #5f6368;
-  text-decoration: none;
-  transition: color 0.2s;
-}
-
-.version-link:hover {
-  color: #202124;
-  text-decoration: underline;
-}
-
-.separator {
-  color: #dadce0;
-}
-
 .footer-right {
   display: flex;
   align-items: center;
 }
 
 .github-link {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #5f6368;
-  text-decoration: none;
-  transition: color 0.2s;
-}
-
-.github-link:hover {
-  color: #202124;
-  text-decoration: underline;
 }
 
 .github-icon {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
 }
 
 .footer-pipe {
   margin: 0 10px;
-  color: #dadce0;
-  font-weight: 300;
+  color: var(--gcp-line);
 }
 
 .app-version {
-  color: #879196;
-  font-family: var(--font-mono, monospace);
+  color: var(--gcp-text-secondary);
+  font-family: var(--gcp-mono);
   font-size: 11px;
 }

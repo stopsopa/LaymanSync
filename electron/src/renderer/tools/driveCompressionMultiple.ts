@@ -8,6 +8,8 @@ export default async function driveCompressionMultiple(
   options: DriveCompressionOptions[],
   // asked before every entry: true = do not start it nor anything after it (Stop button)
   shouldStop: () => boolean = () => false,
+  // true: preview, rclone runs with --dry-run - nothing is copied nor deleted
+  dryRun = false,
 ) {
   for (let i = 0; i < options.length; i++) {
     if (shouldStop()) break;
@@ -20,20 +22,19 @@ export default async function driveCompressionMultiple(
     let removeEnd: (() => void) | null = null;
 
     await new Promise<void>((resolve) => {
-      // Explicitly type the event arguments to avoid lint errors from previous global types
-      removeProgress = window.electronAPI.onSyncProgress((event: { index: number; data: any }) => {
+      removeProgress = window.electronAPI.onSyncProgress((event) => {
         if (event.index === i) {
           option.progressEvent?.(event.data);
         }
       });
 
-      removeLog = window.electronAPI.onSyncLog((event: { index: number; line: string }) => {
+      removeLog = window.electronAPI.onSyncLog((event) => {
         if (event.index === i) {
           option.log?.(event.line);
         }
       });
 
-      removeEnd = window.electronAPI.onSyncEnd((result: { index: number; error: string | null; duration: string }) => {
+      removeEnd = window.electronAPI.onSyncEnd((result) => {
         if (result.index === i) {
           // Cleanup listeners for this job
           if (removeProgress) removeProgress();
@@ -50,6 +51,7 @@ export default async function driveCompressionMultiple(
         source: option.source,
         target: option.target,
         deleteMode: !!option.delete,
+        dryRun,
         index: i,
       });
     });

@@ -11,13 +11,16 @@ const __dirname = path.dirname(__filename);
  *
  * /bin/bash ts.sh electron/src/tools/determineBinaryAbsolutePath.ts
  */
+// set by Electron in the packaged app (not in the types of node): the directory of extraResources
+const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+
 export function determineBinaryAbsolutePath(searchDir?: string): string {
   // In production (packaged app), extraResources are located in process.resourcesPath.
   // In development, they are located in PROJECT_ROOT/electron/bin.
   let binDir = searchDir;
 
   if (!binDir) {
-    const prodBinDir = (process as any).resourcesPath ? path.join((process as any).resourcesPath, "bin") : "";
+    const prodBinDir = resourcesPath ? path.join(resourcesPath, "bin") : "";
 
     // We check if prodBinDir exists and isn't just a folder inside node_modules (which happens in dev mode)
     if (prodBinDir && fs.existsSync(prodBinDir) && !prodBinDir.includes("node_modules")) {
@@ -33,7 +36,7 @@ export function determineBinaryAbsolutePath(searchDir?: string): string {
     throw new Error(
       `determineBinaryAbsolutePath.ts error: Bin directory not found: ${binDir}\n` +
         `Current __dirname: ${__dirname}\n` +
-        `Process resourcesPath: ${(process as any).resourcesPath}`,
+        `Process resourcesPath: ${resourcesPath}`,
     );
   }
 
@@ -90,8 +93,8 @@ if (isMain) {
   try {
     const searchDir = process.argv[2];
     console.log(determineBinaryAbsolutePath(searchDir));
-  } catch (e: any) {
-    console.error(`determineBinaryAbsolutePath.ts error: ${e.message}`);
+  } catch (e) {
+    console.error(`determineBinaryAbsolutePath.ts error: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
 }

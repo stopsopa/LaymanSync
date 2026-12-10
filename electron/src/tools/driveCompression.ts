@@ -6,7 +6,7 @@ import { escapeFilePath } from "./escapeFilePath.js";
 import { LogBufferer } from "./LogBufferer.js";
 import { parseProgressPercent, isStatsLine } from "./parseProgress.js";
 
-import type { MainTypes, DriveCompressionOptions } from "./commonTypes.js";
+import type { DriveCompressionOptions } from "./commonTypes.js";
 
 /**
  * Executes a single rclone command and tracks its progress.
@@ -65,8 +65,8 @@ export default async function driveCompression(options: DriveCompressionOptions)
       target,
       delete: options.delete ?? false,
     });
-  } catch (e: any) {
-    end(e.message, "0.0s");
+  } catch (e) {
+    end(e instanceof Error ? e.message : String(e), "0.0s");
     return;
   }
 
@@ -147,9 +147,9 @@ export default async function driveCompression(options: DriveCompressionOptions)
         }
         resolve();
       });
-    } catch (e: any) {
+    } catch (e) {
       logBufferer.flush();
-      end(e.message, "0.0s");
+      end(e instanceof Error ? e.message : String(e), "0.0s");
       resolve();
     }
   });

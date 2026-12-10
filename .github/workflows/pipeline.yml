@@ -1,4 +1,4 @@
-name: Build Pipeline
+name: Build & Release Pipeline
 
 on:
   push:
@@ -37,7 +37,7 @@ env:
   # If 'true', it follows the 'upload_artifacts' manual input (default: true).
   UPLOAD_ARTIFACTS: "true"
   # List of environments that MUST be protected by a gate
-  REQUIRED_GATED_ENVS: "test, development"
+  REQUIRED_GATED_ENVS: "test, development, production"
 
 jobs:
   # STEP 0: Debug Information
@@ -70,7 +70,7 @@ jobs:
     name: 🛡️ Pre-flight Gate Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: 🛡️ Verify Environment Gates
         env:
           GH_TOKEN: ${{ secrets.GH_ADMIN_TOKEN || secrets.GITHUB_TOKEN }}
@@ -98,12 +98,12 @@ jobs:
           - **Resolved RELEASE_TAG**: ${{ env.RELEASE_TAG }}
           EOF
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Use the resolved RELEASE_TAG for checkout
           ref: ${{ env.RELEASE_TAG }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: ".nvmrc"
           cache: "npm"
@@ -116,6 +116,16 @@ jobs:
           cat <<EOF >> $GITHUB_STEP_SUMMARY
           ### 📦 Install Dependencies
           Dependencies installed successfully.
+          EOF
+
+      # 0 errors and 0 warnings
+      - name: 🧹 Lint
+        run: |
+          cd electron
+          npm run lint
+          cat <<EOF >> $GITHUB_STEP_SUMMARY
+          ### 🧹 Lint
+          ESLint passed.
           EOF
 
       - name: 🧪 Run Tests
@@ -145,14 +155,13 @@ jobs:
           EOF
 
       - name: 📤 Upload Built Code
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: built-code
           path: |
             electron/dist/
             electron/dist-electron/
             electron/package.json
-            electron/setup.json
           retention-days: 1
 
       - name: 📝 Step Debug (End)
@@ -166,16 +175,17 @@ jobs:
 
   # STEP 1b: End to end tests of the real application (the same as: xx e2e)
   # macOS runner: the app is started with its window, and download-bins.sh has rclone for darwin and win32 only.
-  # Nothing waits for this job: the gates below stay as they were. It makes the run red when it fails.
+  # The QA gate and QA build do not wait for it, the release does: "Bump Version" needs this job,
+  # so no version is released when the end to end tests failed.
   e2e:
     name: 🖱️ End to end tests (macOS)
     needs: test-and-build
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: ".nvmrc"
           cache: "npm"
@@ -211,7 +221,7 @@ jobs:
       # report.json, stderr of electron and screenshots of failed scenarios
       - name: 📤 Upload report (only when failed)
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-report
           path: electron/e2e/out/
@@ -302,13 +312,17 @@ jobs:
       - run: echo "QA Gate - Approved"
 
   # 🚨 CONFIGURATION REQUIRED:
-  # You MUST configure the environments 'test' and 'development' in GitHub Repo Settings > Environments:
+  # You MUST configure TWO environments in GitHub Repo Settings > Environments:
   #
+  # 1. 'development' (For QA Build)
   #    - Go to Settings > Environments > New environment > Name: development
   #    - Configure environment > Check "Required reviewers" > Add yourself (stopsopa)
   #    - Save protection rules
   #
-  # (environment 'production' was the gate of the old semantic-release job, it is not used any more)
+  # 2. 'production' (For Official Release)
+  #    - Go to Settings > Environments > New environment > Name: production
+  #    - Configure environment > Check "Required reviewers" > Add yourself (stopsopa)
+  #    - Save protection rules
   qa-build:
     name: 🚧 QA Build (${{ matrix.os }})
     needs:
@@ -351,7 +365,7 @@ jobs:
       run:
         working-directory: ./electron
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Use the resolved RELEASE_TAG for checkout
           ref: ${{ env.RELEASE_TAG }}
@@ -379,7 +393,7 @@ jobs:
           - **STEP_QA_CHECKOUT**: true
           EOF
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: ".nvmrc"
           cache: "npm"
@@ -402,7 +416,7 @@ jobs:
 
       - name: 📥 Download Built Code
         if: github.event_name != 'workflow_dispatch' || inputs.run_electron_build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: built-code
           path: electron
@@ -452,7 +466,7 @@ jobs:
 
       - name: 📤 Upload Artifacts (${{ matrix.target }} ${{ matrix.arch }})
         if: (github.event_name != 'workflow_dispatch' || inputs.upload_artifacts) && env.UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: qa-release-${{ matrix.target }}-${{ matrix.arch }}
           path: |
@@ -472,6 +486,128 @@ jobs:
           - **Download**: [View Artifacts](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts)
           EOF
 
-  # RELEASE IS NOT PART OF THIS WORKFLOW.
-  # The only way to release: /bin/bash tag.sh (xx publish) - it creates and pushes a version tag,
-  # and the pushed tag starts .github/workflows/release.yml
+  # STEP 3: The "Gatekeeper" for Production
+  # Gate: Production Approval
+  # Similar to qa-gate: Stops the branch gracefully on Rejection/Timeout.
+  bump-gate:
+    name: 🛡️ Prod Gate
+    needs: qa-build
+    runs-on: ubuntu-latest
+    environment: production
+    continue-on-error: true
+    outputs:
+      approved: ${{ steps.check.outputs.approved }}
+    steps:
+      - name: ✅ Mark Approved
+        id: check
+        run: |
+          echo "approved=true" >> $GITHUB_OUTPUT
+          cat <<EOF >> $GITHUB_STEP_SUMMARY
+          ### 🛡️ Prod Gate
+          - **Status**: Approved
+          EOF
+      - run: echo "Prod Gate - Approved"
+
+  bump:
+    name: 🚀 Bump Version (Prod)
+    needs:
+      - qa-build
+      - bump-gate
+      - e2e # failed end to end tests = this job is skipped = no release
+    if: needs.bump-gate.outputs.approved == 'true'
+    # LOGIC SUMMARY:
+    # 1. If 'bump-gate' FAILS (timeout/rejection), it turns Red but the workflow stays Green (due to continue-on-error).
+    # 2. 'bump-gate' failure means the 'approved' output is NEVER set.
+    # 3. This job checks for 'approved' == 'true'. Since it's missing, this condition evaluates to FALSE.
+    # 4. Result: This job is SKIPPED (Grey), not Failed.
+    # 5. Conclusion: The pipeline stops here gracefully without marking the run as Failed.
+    runs-on: ubuntu-latest
+    # environment: production # Removed: Handled by gate
+    defaults:
+      run:
+        working-directory: ./electron
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    outputs:
+      new_tag: ${{ steps.release.outputs.new_tag }}
+      released: ${{ steps.release.outputs.released }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Use the resolved RELEASE_TAG for checkout
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 🔍 Audit
+        run: |
+          env | grep -E "STEP_|GITHUB_|RELEASE_TAG" | sort
+          cat <<EOF >> $GITHUB_STEP_SUMMARY
+          ### 🔍 Audit (Bump)
+          Checking environment variables for release.
+          EOF
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+          cache-dependency-path: electron/package-lock.json
+
+      - name: 📦 Install & Release
+        id: release
+        run: |
+          npm ci
+
+          # Detection Strategy
+          git fetch --tags
+          OLD_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          echo "Old tag: $OLD_TAG"
+
+          # Step B: Run semantic-release (creates new tag if changes exist)
+          npx semantic-release
+
+          # Step C: Get the latest tag again
+          git fetch --tags
+          NEW_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          echo "New tag: $NEW_TAG"
+
+          # Step D: Compare. If different, we have a release!
+          if [ "$OLD_TAG" != "$NEW_TAG" ] && [ -n "$NEW_TAG" ]; then
+            echo "New release detected: $NEW_TAG"
+            # Set outputs for the next job to see
+            echo "new_tag=$NEW_TAG" >> $GITHUB_OUTPUT
+            echo "released=true" >> $GITHUB_OUTPUT
+            echo "STEP_BUMP_RELEASE_CREATED=true" >> $GITHUB_ENV
+            printf "### 🚀 Release Created\n- **New Tag**: %s\n- **Old Tag**: %s\n" "$NEW_TAG" "$OLD_TAG" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "released=false" >> $GITHUB_OUTPUT
+            echo "STEP_BUMP_RELEASE_SKIPPED=true" >> $GITHUB_ENV
+            printf "### ℹ️ Release Skipped\nNo changes detected since %s.\n" "$OLD_TAG" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: 🔍 State Check (Final)
+        run: |
+          env | grep "STEP_" | sort
+          cat <<EOF >> $GITHUB_STEP_SUMMARY
+          ### 🔍 State Check (Final)
+          Bump process completed.
+          EOF
+
+  # STEP 4: Build & Publish (Only if Step 3 released something)
+  build-release:
+    needs: bump
+    if: needs.bump.outputs.released == 'true'
+    uses: ./.github/workflows/release.yml
+    with:
+      tag_name: ${{ needs.bump.outputs.new_tag }}
+    secrets: inherit
+
+  # STEP 5: Deploy to GitHub Pages (Release update)
+  pages:
+    needs: [bump, build-release]
+    if: needs.bump.outputs.released == 'true'
+    uses: ./.github/workflows/deploy-pages.yml
+    with:
+      version: ${{ needs.bump.outputs.new_tag }}
+    secrets: inherit

@@ -11,5 +11,5 @@
     "forceConsistentCasingInFileNames": true
   },
   "include": ["src/main/**/*", "src/preload/**/*", "src/tools/**/*"],
-  "exclude": ["src/main/**/*.test.ts", "src/tools/**/*.test.ts", "src/tools/**/*.run.ts", "src/tools/cli.ts"]
+  "exclude": ["src/main/**/*.test.ts", "src/tools/**/*.test.ts", "src/tools/**/*.run.ts", "src/tools/cli.ts", "src/tools/driveCompressionMultiple.ts"]
 }

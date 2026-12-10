@@ -5,7 +5,6 @@ import { validateConfig, type ConfigLoad } from "./validateConfig";
 class ConfigManager {
   private path: string | null = null;
   private listeners: Set<() => void> = new Set();
-  private persistentStatePath: string | null = null;
   private errorListeners: Set<(message: string) => void> = new Set();
 
   /**
@@ -29,23 +28,18 @@ class ConfigManager {
     this.initPersistentState();
   }
 
-  private async initPersistentState() {
+  // The config of the previous start. Synchronous: it is known before the first render.
+  // Where the path is stored is the business of main (userData/last-config-path.json).
+  private initPersistentState() {
     try {
-      const userDataPath = await window.electronAPI.getUserDataPath();
-      // Ensure cross-platform path joining consistency
-      const separator = userDataPath.includes("\\") ? "\\" : "/";
-      this.persistentStatePath = userDataPath + separator + "last-config-path.json";
-
-      const savedState = window.electronAPI.readJsonSync(this.persistentStatePath).data as {
-        lastPath?: unknown;
-      } | null;
-      const lastPath = savedState && typeof savedState === "object" ? savedState.lastPath : null;
-      if (typeof lastPath === "string" && lastPath) {
+      const lastPath = window.electronAPI.getLastConfigPath();
+      if (lastPath) {
         // Restore only a file that still exists and holds a valid config,
         // otherwise a broken file would break the app on every start
-        const file = window.electronAPI.readJsonSync(lastPath);
+        const file = window.electronAPI.readConfigSync(lastPath);
         if (file.exists && this.loadFrom(lastPath).ok) {
-          this.setPath(lastPath);
+          this.path = lastPath;
+          this.notify();
         }
       }
     } catch (error) {
@@ -84,11 +78,9 @@ class ConfigManager {
     this.path = path;
     this.notify();
 
-    if (this.persistentStatePath) {
-      const saved = window.electronAPI.writeJsonSync(this.persistentStatePath, { lastPath: path });
-      if (!saved.ok) {
-        this.reportError(`The config file could not be remembered for the next start: ${saved.error}`);
-      }
+    const saved = window.electronAPI.setLastConfigPath(path);
+    if (!saved.ok) {
+      this.reportError(`The config file could not be remembered for the next start: ${saved.error}`);
     }
   }
 
@@ -99,7 +91,7 @@ class ConfigManager {
    * @returns false when the file could not be written (the user is told why)
    */
   create(path: string): boolean {
-    const saved = window.electronAPI.writeJsonSync(path, []);
+    const saved = window.electronAPI.writeConfigSync(path, []);
     if (!saved.ok) {
       this.reportError(`Could not create the config file ${path}: ${saved.error}`);
       return false;
@@ -117,7 +109,7 @@ class ConfigManager {
   }
 
   private loadFrom(path: string): ConfigLoad {
-    const file = window.electronAPI.readJsonSync(path);
+    const file = window.electronAPI.readConfigSync(path);
     if (file.error) {
       return { ok: false, reason: `File is not valid JSON: ${file.error}` };
     }
@@ -171,7 +163,7 @@ class ConfigManager {
       return false;
     }
     if (!validateConfig(data).ok) return false;
-    const saved = window.electronAPI.writeJsonSync(this.path, data);
+    const saved = window.electronAPI.writeConfigSync(this.path, data);
     if (saved.ok) {
       this.notify();
     } else {

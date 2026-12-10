@@ -1,4 +1,3 @@
-import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -23,8 +22,6 @@ export default async function driveCompressionMultiple(options: DriveCompression
 // Integration for CI/CD or CLI usage: outputs the path to stdout
 const isMain = process.argv[1] && process.argv[1] === __filename;
 
-console.log("process.argv", process.argv);
-
 if (isMain) {
   try {
     const configFile = process.argv[2];
@@ -34,14 +31,8 @@ if (isMain) {
       throw new Error(`File not found: ${configFile}`);
     }
 
-    let config: MainTypes[] = [];
-
-    try {
-      config = JSON.parse(fs.readFileSync(configFile, "utf-8"));
-    } catch (e) {
-      //   console.error(`driveCompressionMultiple error: ${e.message}`);
-      //   process.exit(1);
-    }
+    // a file which is not valid JSON is an error, not an empty list of entries
+    const config: MainTypes[] = JSON.parse(fs.readFileSync(configFile, "utf-8"));
     console.log(`configFile >${configFile}<`);
 
     console.log("config", config);
@@ -50,11 +41,11 @@ if (isMain) {
       const option: DriveCompressionOptions = {
         ...o,
 
-        progressEvent: (data: ProgressData) => {
-          // console.log(`progressEvent(${i}):`, data);
+        progressEvent: (_data: ProgressData) => {
+          // console.log(`progressEvent(${i}):`, _data);
         },
-        log: (line) => {
-          // console.log(`log(${i}):`, line);
+        log: (_line) => {
+          // console.log(`log(${i}):`, _line);
         },
         end: (error, duration) => {
           console.log(`end(${i}):`, error, duration);
@@ -65,8 +56,8 @@ if (isMain) {
     });
 
     await driveCompressionMultiple(options);
-  } catch (e: any) {
-    e.message = `determineBinaryAbsolutePath.ts error: ${e.message}`;
+  } catch (e) {
+    if (e instanceof Error) e.message = `driveCompressionMultiple.ts error: ${e.message}`;
 
     throw e;
   }

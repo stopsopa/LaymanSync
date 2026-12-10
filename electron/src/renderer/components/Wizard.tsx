@@ -16,7 +16,16 @@ export type RowStatus = "waiting" | "running" | "done" | "error" | "stopped" | "
 const STOPPED_BY_USER = "Stopped by user";
 
 // result of the last batch, shown above the list of entries
-export type BatchSummary = { done: number; failed: number; stopped: number; skipped: number };
+export type BatchSummary = {
+  done: number;
+  failed: number;
+  stopped: number;
+  skipped: number;
+  preview: boolean;
+  // of all entries together. In a preview: what would be deleted
+  deletedFiles: number;
+  deletedDirectories: number;
+};
 
 export type RowPreflight = { problems: string[]; warnings: string[] };
 
@@ -24,6 +33,8 @@ export type RowState = {
   progress: ProgressData | null;
   // the log itself is NOT here: it lives in tools/logStore.ts, outside of React state (SC-08)
   status: RowStatus;
+  // the row belongs to a preview (rclone --dry-run): nothing was copied nor deleted
+  preview?: boolean;
   error?: string | null;
   duration?: string;
 };
@@ -31,10 +42,10 @@ export type RowState = {
 function Wizard() {
   const { path: configFile, setPath: setConfigFile, data: config, error: configError } = useConfigManager();
 
-  const [configWizzardStepState, setConfigWizzardStep] = useState(true);
+  const [configWizardStepState, setConfigWizardStep] = useState(true);
   // An invalid config file can never be executed - always fall back to step 1 where the reason is shown
   const configUsable = Boolean(configFile) && !configError;
-  const configWizzardStep = configWizzardStepState || !configUsable;
+  const configWizardStep = configWizardStepState || !configUsable;
   const [isSyncing, setIsSyncing] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [rowStates, setRowStates] = useState<Record<number, RowState>>({});
@@ -55,8 +66,8 @@ function Wizard() {
 
     const existence = await Promise.all(
       config.map(async (item) => ({
-        source: item.source ? await api.checkPathExists(item.source) : false,
-        target: item.target ? await api.checkPathExists(item.target) : false,
+        source: item.source ? await api.directoryExists(item.source) : false,
+        target: item.target ? await api.directoryExists(item.target) : false,
       })),
     );
     const checks = await api.preflight(config.map((o) => ({ source: o.source, target: o.target, delete: o.delete })));
@@ -103,7 +114,7 @@ function Wizard() {
 
   function selectLogicView() {
     if (configUsable) {
-      setConfigWizzardStep(false);
+      setConfigWizardStep(false);
     }
   }
 
@@ -147,8 +158,19 @@ function Wizard() {
     window.electronAPI.stopSync();
   };
 
-  const startSync = async () => {
+  // SC-17: Preview = the same batch with rclone --dry-run. No confirmation: nothing can be deleted by it.
+  const [isPreview, setIsPreview] = useState(false);
+
+  const requestPreview = async () => {
+    if (isSyncing || confirmOpen || !configUsable) return;
+    if (!(await validateDirectories())) return;
+    startSync(true);
+  };
+
+  const startSync = async (preview = false) => {
     if (isSyncing || !configUsable) return;
+
+    setIsPreview(preview);
 
     stopRequested.current = false;
     setIsStopping(false);
@@ -161,6 +183,7 @@ function Wizard() {
       initialStates[i] = {
         progress: null,
         status: "waiting",
+        preview,
       };
     });
     logStore.clear();
@@ -202,7 +225,7 @@ function Wizard() {
     });
 
     try {
-      await driveCompressionMultiple(options, () => stopRequested.current);
+      await driveCompressionMultiple(options, () => stopRequested.current, preview);
     } catch (e) {
       console.error("Batch sync failed:", e);
     } finally {
@@ -222,9 +245,22 @@ function Wizard() {
   const summary = useMemo((): BatchSummary | null => {
     if (!isFinished) return null;
     const count = (status: RowStatus) => Object.values(rowStates).filter((row) => row.status === status).length;
-    return { done: count("done"), failed: count("error"), stopped: count("stopped"), skipped: count("skipped") };
-  }, [isFinished, rowStates]);
-  const allSucceeded = !!summary && summary.failed + summary.stopped + summary.skipped === 0;
+    return {
+      done: count("done"),
+      failed: count("error"),
+      stopped: count("stopped"),
+      skipped: count("skipped"),
+      preview: isPreview,
+      // the batch is over: every line of every entry has been counted by the store
+      deletedFiles: Object.keys(rowStates).reduce((sum, i) => sum + logStore.get(Number(i)).deletedFiles, 0),
+      deletedDirectories: Object.keys(rowStates).reduce(
+        (sum, i) => sum + logStore.get(Number(i)).deletedDirectories,
+        0,
+      ),
+    };
+  }, [isFinished, rowStates, isPreview]);
+  // a preview never gives the tick: nothing was done yet
+  const allSucceeded = !!summary && !summary.preview && summary.failed + summary.stopped + summary.skipped === 0;
 
   const resetSync = () => {
     logStore.clear();
@@ -235,36 +271,32 @@ function Wizard() {
 
   return (
     <div className="wizard-container">
-      {/* Stepper Header */}
+      {/* the two steps, as tabs */}
       <div className="wizard-stepper">
-        <div className="wizard-line">
-          <div className="wizard-line-fill" style={{ width: configWizzardStep ? "50%" : "100%" }} />
-        </div>
-
         <div
           className={clsx("wizard-step", {
-            completed: !configWizzardStep,
-            active: configWizzardStep,
+            completed: !configWizardStep,
+            active: configWizardStep,
             disabled: isSyncing,
           })}
-          onClick={() => !isSyncing && setConfigWizzardStep(true)}
+          onClick={() => !isSyncing && setConfigWizardStep(true)}
           style={{ cursor: isSyncing ? "not-allowed" : "pointer" }}
         >
-          <div className="wizard-dot">{!configWizzardStep ? "✓" : "1"}</div>
+          <div className="wizard-dot">{!configWizardStep ? "✓" : "1"}</div>
           <span className="wizard-label">Configure</span>
         </div>
 
         <div
           className={clsx("wizard-step", {
             completed: isFinished && allSucceeded,
-            problem: isFinished && !allSucceeded,
+            problem: isFinished && !allSucceeded && !isPreview,
             disabled: !configUsable || isSyncing,
-            active: !configWizzardStep,
+            active: !configWizardStep,
           })}
           onClick={() => !isSyncing && selectLogicView()}
           style={{ cursor: isSyncing || !configUsable ? "not-allowed" : "pointer" }}
         >
-          <div className="wizard-dot">{isFinished ? (allSucceeded ? "✓" : "!") : "2"}</div>
+          <div className="wizard-dot">{isFinished && !isPreview ? (allSucceeded ? "✓" : "!") : "2"}</div>
           <span className="wizard-label">Execute</span>
         </div>
       </div>
@@ -272,7 +304,7 @@ function Wizard() {
       {/* Step Content Area */}
       <div className="wizard-content">
         <div className="step-body" style={{ flex: 1 }}>
-          {configWizzardStep ? (
+          {configWizardStep ? (
             <ConfigComponent
               toLogic={() => selectLogicView()}
               configFile={configFile}
@@ -281,7 +313,7 @@ function Wizard() {
             />
           ) : (
             <LogicComponent
-              toConfig={() => setConfigWizzardStep(true)}
+              toConfig={() => setConfigWizardStep(true)}
               isSyncing={isSyncing}
               rowStates={rowStates}
               dirExistence={dirExistence}
@@ -290,6 +322,7 @@ function Wizard() {
               problemsCount={problemsCount}
               onConfigMutated={clearResults}
               onStart={requestStart}
+              onPreview={requestPreview}
               onStop={stopSync}
               isStopping={isStopping}
               summary={summary}
@@ -305,7 +338,7 @@ function Wizard() {
         onCancel={() => setConfirmOpen(false)}
         onConfirm={() => {
           setConfirmOpen(false);
-          startSync();
+          startSync(false);
         }}
       />
     </div>

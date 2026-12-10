@@ -1,4 +1,5 @@
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
+import { useGlobalDragging, endGlobalDragging } from "../tools/useGlobalDragging";
 import "./DropzoneFile.css";
 
 interface DropzoneFileProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "onChange"> {
@@ -14,44 +15,22 @@ const DropzoneFile: React.FC<DropzoneFileProps> = ({
   ...rest
 }) => {
   const [isDragging, setIsDragging] = useState(false);
-  const [isGlobalDragging, setIsGlobalDragging] = useState(false);
+  // one set of window listeners shared by all dropzones
+  const isGlobalDragging = useGlobalDragging() && !disabled;
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // the message disappears after 3 seconds: the timer is cleared on a newer message and on unmount
+  const errorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    let dragCounter = 0;
-    const handleDragEnter = (e: DragEvent) => {
-      e.preventDefault();
-      dragCounter++;
-      if (dragCounter > 0 && !disabled) {
-        setIsGlobalDragging(true);
-      }
-    };
-    const handleDragLeave = (e: DragEvent) => {
-      e.preventDefault();
-      dragCounter--;
-      if (dragCounter <= 0) {
-        setIsGlobalDragging(false);
-      }
-    };
-    const handleDropGlobal = () => {
-      dragCounter = 0;
-      setIsGlobalDragging(false);
-    };
-
-    window.addEventListener("dragenter", handleDragEnter);
-    window.addEventListener("dragleave", handleDragLeave);
-    window.addEventListener("drop", handleDropGlobal);
-
     return () => {
-      window.removeEventListener("dragenter", handleDragEnter);
-      window.removeEventListener("dragleave", handleDragLeave);
-      window.removeEventListener("drop", handleDropGlobal);
+      if (errorTimer.current) clearTimeout(errorTimer.current);
     };
-  }, [disabled]);
+  }, []);
 
   const showTemporaryError = (message: string) => {
     setErrorMessage(message);
-    setTimeout(() => setErrorMessage(null), 3000);
+    if (errorTimer.current) clearTimeout(errorTimer.current);
+    errorTimer.current = setTimeout(() => setErrorMessage(null), 3000);
   };
 
   const handleDragOver = useCallback(
@@ -76,7 +55,7 @@ const DropzoneFile: React.FC<DropzoneFileProps> = ({
       e.preventDefault();
       e.stopPropagation();
       setIsDragging(false);
-      setIsGlobalDragging(false);
+      endGlobalDragging();
 
       if (disabled) return;
 
@@ -100,7 +79,7 @@ const DropzoneFile: React.FC<DropzoneFileProps> = ({
             return;
           }
           try {
-            const path = await window.electronAPI.getPathForFile(file);
+            const path = await window.electronAPI.getPathForConfigFile(file);
             if (path) {
               onChange(path);
               return;

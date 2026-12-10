@@ -1,5 +1,5 @@
 .custom-dropzone-directory {
-  border: 2px dashed var(--aws-border);
+  border: 1px dashed #bdc1c6;
   border-radius: 8px;
   background-color: var(--aws-white);
   /* padding: var(--spacing-lg); */
@@ -17,25 +17,23 @@
 
 .custom-dropzone-directory:hover {
   border-color: var(--aws-blue);
-  background-color: rgba(0, 115, 187, 0.02);
+  background-color: var(--gcp-blue-pale);
 }
 
 .custom-dropzone-directory.global-dragging {
   border-color: var(--aws-blue);
-  background-color: rgba(0, 115, 187, 0.05);
-  box-shadow: 0 0 10px rgba(0, 115, 187, 0.2);
+  background-color: var(--gcp-blue-pale);
 }
 
 .custom-dropzone-directory.dragging {
   border-color: var(--aws-orange);
-  background-color: rgba(26, 115, 232, 0.05);
-  transform: scale(0.995);
+  background-color: var(--gcp-blue-pale);
+  border-style: solid;
 }
 
 .custom-dropzone-directory.disabled {
   cursor: not-allowed;
   opacity: 0.6;
-  filter: grayscale(1);
 }
 
 .dropzone-directory-inner {
@@ -86,7 +84,7 @@
 }
 .custom-dropzone-directory.has-error {
   border-color: #d93025;
-  background-color: #fdf3f1;
+  background-color: var(--gcp-red-pale);
   animation: shake 0.4s ease-in-out;
 }
 
@@ -95,7 +93,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  font-weight: 700;
+  font-weight: 500;
   width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;

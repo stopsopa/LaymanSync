@@ -1,39 +1,43 @@
 .config-file-container {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-md);
   width: 100%;
 }
 
 .config-file-section {
-  padding: var(--spacing-md);
-  border: 1px solid var(--aws-border);
+  padding: 20px 24px;
+  border: 1px solid var(--gcp-line);
   border-radius: 8px;
-  background-color: var(--aws-white);
-  transition: all 0.2s ease;
+  background: var(--gcp-surface);
 }
 
-/* Unified Action Styles */
+.config-section-title {
+  margin: 0 0 12px 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--gcp-text);
+}
+
+/* the area a config file is dropped on / clicked: dashed outline, blue text, as upload areas of the console */
 .config-action-trigger {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
-  padding: var(--spacing-md) var(--spacing-lg);
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: var(--aws-text-dark);
-  background-color: var(--aws-white);
-  border: 1px solid var(--aws-border);
-  border-radius: 4px;
+  padding: 28px 24px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--gcp-blue);
+  background: var(--gcp-surface);
+  border: 1px dashed #bdc1c6;
+  border-radius: 8px;
   cursor: pointer;
-  transition: all 0.1s ease;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
   font-family: inherit;
-}
-
-.config-action-trigger:hover {
-  background-color: var(--aws-bg-light);
-  border-color: var(--aws-text-light);
 }
 
 .config-action-dropzone {
@@ -41,20 +45,19 @@
   background: none !important;
   padding: 0 !important;
   width: 100%;
+  transform: none !important;
+  box-shadow: none !important;
 }
 
-.config-action-dropzone:hover .config-action-trigger {
-  background-color: var(--aws-bg-light);
-  border-color: var(--aws-text-light);
+.config-action-dropzone:hover .config-action-trigger,
+.config-action-dropzone.global-dragging .config-action-trigger {
+  background: var(--gcp-blue-pale);
+  border-color: var(--gcp-blue);
 }
 
-.config-section-title {
-  margin: 0 0 var(--spacing-md) 0;
-  font-size: 0.85rem;
-  color: var(--aws-text-dark);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
+.config-action-dropzone.dragging .config-action-trigger {
+  background: var(--gcp-blue-pale);
+  border: 1px solid var(--gcp-blue);
 }
 
 .config-file-divider {
@@ -62,7 +65,6 @@
   align-items: center;
   justify-content: center;
   position: relative;
-  margin: var(--spacing-xs) 0;
 }
 
 .config-file-divider::before,
@@ -70,83 +72,38 @@
   content: "";
   flex: 1;
   height: 1px;
-  background-color: var(--aws-border);
+  background: var(--gcp-line);
 }
 
 .config-file-divider span {
   padding: 0 var(--spacing-md);
-  font-size: 0.7rem;
-  color: var(--aws-text-light);
-  font-weight: 800;
-}
-
-.selected-config-info {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-  width: 100%;
-}
-
-.selected-label {
-  font-weight: 700;
-  color: var(--aws-blue);
-  font-size: 0.8rem;
-}
-
-.selected-path {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  font-size: 0.75rem;
-  background-color: #f1f3f3;
-  padding: var(--spacing-sm);
-  border-radius: 4px;
-  border: 1px solid var(--aws-border);
-  color: var(--aws-text-dark);
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--gcp-text-secondary);
 }
 
 .create-new-action {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-sm);
-  align-items: center;
+  align-items: flex-start;
 }
 
 .create-new-hint {
-  font-size: 0.75rem;
-  color: var(--aws-text-light);
-  text-align: center;
-  margin: var(--spacing-sm) 0 0 0;
+  margin: 0;
 }
 
 .button-icon {
   flex-shrink: 0;
 }
 
+/* the selected config: an information banner */
 .selected-config-display {
-  margin-top: var(--spacing-lg);
-  padding: var(--spacing-lg);
-  background-color: #e8f0fe;
-  border: 2px solid var(--aws-blue);
+  padding: 16px 20px;
+  background: var(--gcp-blue-pale);
   border-radius: 8px;
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-md);
-  box-shadow: 0 4px 12px rgba(0, 115, 187, 0.1);
-  animation: slideUp 0.3s ease-out;
-}
-
-@keyframes slideUp {
-  from {
-    transform: translateY(10px);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
+  gap: 12px;
 }
 
 .selected-config-info-row {
@@ -155,45 +112,41 @@
   gap: var(--spacing-xs);
 }
 
+.selected-label {
+  font-weight: 500;
+  color: var(--gcp-blue-dark);
+  font-size: 12px;
+}
+
+.selected-path {
+  font-family: var(--gcp-mono);
+  font-size: 12px;
+  background: var(--gcp-surface);
+  padding: 8px 12px;
+  border-radius: 4px;
+  color: var(--gcp-text);
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .selected-config-actions {
   display: flex;
   justify-content: flex-end;
-  border-top: 1px solid #d2e3fc;
-  padding-top: var(--spacing-md);
-}
-
-.next-step-button {
-  background-color: var(--aws-orange) !important;
-  color: var(--aws-white) !important;
-  border-color: #1765cc !important;
-  padding: 8px 16px !important;
-  font-size: 0.9rem !important;
-  font-weight: 800 !important;
-  border-radius: 2px !important;
-  box-shadow: 0 1px 1px 0 rgba(0, 28, 36, 0.3) !important;
-  text-transform: none !important;
-  letter-spacing: normal !important;
-  transition: all 0.1s ease-in-out !important;
-}
-
-.next-step-button:hover {
-  background-color: var(--aws-orange-hover) !important;
-  border-color: #1765cc !important;
-  box-shadow: 0 1px 1px 0 rgba(0, 28, 36, 0.5) !important;
-}
-
-.next-step-button:active {
-  background-color: #1765cc !important;
-  transform: translateY(1px);
 }
 
 .selected-config-error {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-xs);
-  border-top: 1px solid #f5c2c7;
-  padding-top: var(--spacing-md);
-  color: #d93025;
-  font-size: 0.9rem;
+  padding: 12px 16px;
+  border-radius: 4px;
+  background: var(--gcp-red-pale);
+  color: var(--gcp-red);
   overflow-wrap: anywhere;
+}
+
+.selected-config-error span {
+  color: var(--gcp-text);
 }

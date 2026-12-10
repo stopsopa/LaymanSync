@@ -13,6 +13,9 @@
  * Pure: no React, no window - unit tested in logStore.test.ts
  */
 
+// with the extension: this file is also loaded by node directly, in the unit tests
+import { deleteKind } from "./logLines.ts";
+
 export const MAX_LINES = 2000;
 
 export type EntryLog = {
@@ -20,14 +23,25 @@ export type EntryLog = {
   lines: string[];
   // how many older lines were dropped
   dropped: number;
+  // Deleted (in a preview: would be deleted) files and directories of the WHOLE run, counted when the
+  // lines arrive: the lines themselves may be long gone, only the last ones are kept
+  deletedFiles: number;
+  deletedDirectories: number;
 };
 
-const EMPTY: EntryLog = { lines: [], dropped: 0 };
+const EMPTY: EntryLog = { lines: [], dropped: 0, deletedFiles: 0, deletedDirectories: 0 };
 
 export class LogStore {
   private entries = new Map<number, EntryLog>();
   private listeners = new Map<number, Set<() => void>>();
   private max: number;
+  // incremented by clear(): who shows a log knows that what it has rendered belongs to a previous run,
+  // also when the new run already has as many lines as the old one had
+  private generation = 0;
+
+  getGeneration(): number {
+    return this.generation;
+  }
 
   constructor(max = MAX_LINES) {
     this.max = max;
@@ -37,10 +51,15 @@ export class LogStore {
   append(index: number, chunk: string): void {
     let entry = this.entries.get(index);
     if (!entry) {
-      entry = { lines: [], dropped: 0 };
+      entry = { lines: [], dropped: 0, deletedFiles: 0, deletedDirectories: 0 };
       this.entries.set(index, entry);
     }
-    for (const line of chunk.split("\n")) entry.lines.push(line);
+    for (const line of chunk.split("\n")) {
+      entry.lines.push(line);
+      const kind = deleteKind(line);
+      if (kind === "file") entry.deletedFiles++;
+      else if (kind === "directory") entry.deletedDirectories++;
+    }
 
     // trimmed with some slack (not on every line over the limit): splice of a big array is not free
     const over = entry.lines.length - this.max;
@@ -76,6 +95,7 @@ export class LogStore {
   clear(): void {
     const indexes = [...this.entries.keys()];
     this.entries.clear();
+    this.generation++;
     indexes.forEach((index) => this.notify(index));
   }
 

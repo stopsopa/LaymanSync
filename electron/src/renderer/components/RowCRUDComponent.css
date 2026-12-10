@@ -1,0 +1,377 @@
+/* One entry of the config: the card rendered by RowCRUDComponent.tsx.
+   What changes with the state is a modifier class (is-error, is-running ...) or a custom property
+   (--row-progress, --row-log-height). Buttons and the checkbox are styled by gcp-css.css: the few
+   overrides of it are inline in the component, a class of this file would lose to its rules. */
+
+.config-item-card {
+  background: var(--gcp-surface);
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--gcp-line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition:
+    border-color 0.15s,
+    opacity 0.15s;
+  position: relative;
+}
+
+/* a row is being dragged over this one */
+.config-item-card.dragging-over {
+  border-color: var(--gcp-blue);
+  background: var(--gcp-blue-pale);
+}
+
+.config-item-card.is-error {
+  border-color: var(--gcp-red);
+}
+
+/* still in the queue while the batch runs */
+.config-item-card.is-queued {
+  opacity: 0.7;
+}
+
+/* ------------------------------------------------------------ handle + the two directories */
+.row-top {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.row-handle {
+  width: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  color: #bdc1c6;
+  border-radius: 4px;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.row-handle:hover {
+  background: var(--gcp-hover);
+  color: var(--gcp-text-secondary);
+}
+
+.is-syncing .row-handle {
+  cursor: not-allowed;
+}
+
+.row-directories {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.row-directory {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.row-directory-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-directory-label {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--gcp-text-secondary);
+  display: block;
+}
+
+/* The folder field: the outlined text field of the console.
+   Two classes: stronger than the states of DropzoneDirectory.css, which are restated below in the look of a field */
+.config-item-card .row-dropzone {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 4px;
+  background: var(--gcp-surface);
+  border: 1px solid var(--gcp-line);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.config-item-card .row-dropzone:hover {
+  border-color: var(--gcp-text);
+}
+
+.config-item-card .row-dropzone.global-dragging {
+  border-color: var(--gcp-blue);
+  background: var(--gcp-blue-pale);
+}
+
+.config-item-card .row-dropzone.dragging {
+  border-color: var(--gcp-blue);
+  box-shadow: inset 0 0 0 1px var(--gcp-blue);
+  background: var(--gcp-blue-pale);
+}
+
+.config-item-card .row-dropzone.has-error {
+  border-color: var(--gcp-red);
+  background: var(--gcp-red-pale);
+}
+
+.config-item-card.is-syncing .row-dropzone {
+  background: var(--gcp-page);
+  border-color: var(--gcp-line);
+  cursor: not-allowed;
+}
+
+.row-path {
+  font-size: 14px;
+  color: var(--gcp-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-path.is-empty {
+  color: var(--gcp-text-secondary);
+}
+
+/* the label above the dropzone is 16px high: icon and button are aligned with the dropzone, not with both */
+.row-directory-status {
+  margin-top: 16px;
+  align-self: center;
+}
+
+.row-existence {
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  cursor: help;
+  color: #d93025;
+}
+
+.row-existence.exists {
+  color: #188038;
+}
+
+/* ------------------------------------------------------------ delete flag, pre-flight */
+.row-delete {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.row-preflight {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.row-preflight .problem {
+  color: #d93025;
+}
+
+.row-preflight .warning {
+  color: #b06000;
+}
+
+/* ------------------------------------------------------------ status + progress */
+.row-progress-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* state of the entry as a chip of the console: a dot and a text on a pale background */
+.row-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px 2px 8px;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--gcp-hover);
+  color: var(--gcp-text-secondary);
+  flex-shrink: 0;
+}
+
+.row-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.is-running .row-status {
+  background: var(--gcp-blue-pale);
+  color: var(--gcp-blue-dark);
+}
+
+.is-done .row-status {
+  background: var(--gcp-green-pale);
+  color: var(--gcp-green);
+}
+
+.is-error .row-status {
+  background: var(--gcp-red-pale);
+  color: var(--gcp-red);
+}
+
+.is-stopped .row-status {
+  background: var(--gcp-yellow-pale);
+  color: var(--gcp-yellow);
+}
+
+/* thin line of progress */
+.row-progress {
+  flex: 1;
+  height: 4px;
+  background: #e8eaed;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.row-progress-fill {
+  width: var(--row-progress, 0%);
+  height: 100%;
+  background: var(--gcp-blue);
+  border-radius: 2px;
+  transition:
+    width 0.5s ease,
+    background-color 0.3s ease;
+}
+
+.is-done .row-progress-fill {
+  background: var(--gcp-green);
+}
+
+.is-stopped .row-progress-fill {
+  background: var(--gcp-yellow);
+}
+
+.is-error .row-progress-fill {
+  background: var(--gcp-red);
+}
+
+.row-error {
+  color: var(--gcp-red);
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------ log */
+.row-log-toggle {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 2px;
+}
+
+.row-log {
+  margin-top: 4px;
+  background: #202124;
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  height: var(--row-log-height, 160px);
+  position: relative;
+}
+
+.row-log pre {
+  flex: 1;
+  margin: 0;
+  padding: 8px 12px 16px 12px; /* extra at the bottom for the resize handle */
+  color: #e8eaed;
+  font-size: 12px;
+  font-family: var(--gcp-mono);
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow-y: auto;
+  line-height: 1.4;
+}
+
+.row-log-error {
+  color: #f28b82;
+  margin-top: 8px;
+  font-weight: bold;
+}
+
+.row-log-resize {
+  height: 10px;
+  background: var(--aws-bg-light);
+  border-top: 1px solid var(--aws-border);
+  cursor: ns-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+}
+
+.row-log-resize::before {
+  content: "";
+  width: 40px;
+  height: 2px;
+  background: var(--aws-text-light);
+  border-radius: 2px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+  transition: all 0.2s ease;
+}
+
+.row-log-resize:hover {
+  background: var(--aws-border);
+}
+
+.row-log-resize:hover::before {
+  background: var(--aws-text-dark);
+}
+
+.row-remove-details {
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------ lines of the log (LogView.tsx) */
+.row-log .log-line,
+.row-log .log-notice {
+  display: block;
+}
+
+.row-log .log-notice:empty {
+  display: none;
+}
+
+.row-log .log-notice {
+  color: #9aa0a6;
+}
+
+/* a deleted file or directory (in a preview: one which would be deleted) */
+.row-log .log-line.is-delete {
+  color: #f28b82;
+  font-weight: 700;
+}
+
+/* "deleted 3 files" next to the state of the entry */
+.row-deleted {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--gcp-red-pale);
+  color: var(--gcp-red);
+  flex-shrink: 0;
+}

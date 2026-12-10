@@ -14,6 +14,48 @@ So instead of rsync which differ per each OS I've decided to use [rclone](https:
 
 [ver2.webm](https://github.com/user-attachments/assets/52a463f4-c924-488a-9fa2-6887830afde9)
 
+# How it works (bulk mode)
+
+LaymanSyncBulk runs a **list** of copy / sync jobs, one after another. The list lives in a `.json` config file of yours, so the same set of backups can be repeated with two clicks.
+
+1. **Configure** - select an existing config file (click or drag & drop) or create a new one. The app remembers it for the next start.
+2. **Execute** - every entry of the config is a card:
+   - **Source directory** and **Destination directory** - click or drop a folder. Both have to exist.
+   - **Enable Destructive Delete** - off: `rclone copy`, files are only added to the destination. On: `rclone sync`, the destination becomes a mirror of the source: **files which are in the destination but not in the source are deleted**.
+   - Drag a card by its handle to change the order. Entries run from the top to the bottom.
+   - Every change is saved to the config file at once.
+3. **Preview (dry run)** - runs everything with `rclone --dry-run`: nothing is copied or deleted, the log of each entry lists what would be.
+4. **Start** - before anything runs, every entry is checked (folders exist, source and destination do not overlap). With delete enabled anywhere, the app lists those entries and asks Yes / No first. **Stop** ends the running entry and skips the rest.
+
+After the run each card shows its result, and a summary says how many entries succeeded.
+
+## Config file
+
+A JSON array, one object per entry. You normally never edit it by hand, the app writes it. Example: [electron/src/renderer/example.json](electron/src/renderer/example.json)
+
+```json
+[
+  {
+    "source": "/Users/me/Documents",
+    "target": "/Volumes/Backup/Documents",
+    "delete": false
+  },
+  {
+    "source": "/Users/me/Pictures",
+    "target": "/Volumes/Backup/Pictures",
+    "delete": true
+  }
+]
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `source` | string | absolute path of the directory to copy from |
+| `target` | string | absolute path of the directory to copy to |
+| `delete` | boolean | `false` (default): copy. `true`: sync, deletes from `target` what is not in `source` |
+
+A file with any other shape is refused by the app and never modified.
+
 # Development
 
 Project was built pretty much in about 2-3 evenings with some extra tunnig and debugging.
@@ -32,12 +74,16 @@ So here it is. I hope you find it useful.
 
 ## Key Features
 
+- ✅ **Many pairs of directories in one run** – kept in a config file, executed in order.
 - ✅ **Simple Drag & Drop** – Easily select source and destination directories.
 - ✅ **Bundled rclone** – No need to install `rclone` separately; it's bundled with the application. Just install the app and you are ready to go.
 - ✅ **Copy & Sync Modes** – Toggle between [rclone copy](https://rclone.org/commands/rclone_copy/) and [rclone sync](https://rclone.org/commands/rclone_sync/) (with clear warnings for destructive sync operations).
-- ✅ **Real-time Progress** – Track file transfers with progress bars, speeds, and ETA.
-- ✅ **Live Logs** – View the raw output from `rclone` for transparency and troubleshooting.
-- ✅ **Premium UI** – Clean and structured interface inspired by the AWS Console aesthetics.
+- ✅ **Preview (dry run)** – see what would be copied and deleted before anything is touched.
+- ✅ **Checks before the start** – missing folders and overlapping source / destination are reported, not discovered halfway.
+- ✅ **Stop** – the running job can be stopped, and closing the app never leaves `rclone` running in the background.
+- ✅ **Real-time Progress** – a progress bar per entry and a summary of the whole run.
+- ✅ **Live Logs** – View the output from `rclone` for transparency and troubleshooting.
+- ✅ **Clean UI** – in the style of the Google Cloud console.
 - ✅ **Cross-Platform** – Built with Electron for consistent performance on macOS and Windows.
 
 ## Installation

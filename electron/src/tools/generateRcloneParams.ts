@@ -65,8 +65,8 @@ const processPath = (name: string, p: string): string => {
     if (!stats.isDirectory()) {
       throw new Error(`${name} path exists but is not a directory: ${p}`);
     }
-  } catch (e: any) {
-    e.message = `generateRcloneParams.ts error: ${e.message}`;
+  } catch (e) {
+    if (e instanceof Error) e.message = `generateRcloneParams.ts error: ${e.message}`;
 
     throw e;
   }
