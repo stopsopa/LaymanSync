@@ -12,6 +12,7 @@ Status: **solved** = implemented, **put aside** = deliberately not done (reason 
 | [SC-04](#sc-04) | No pre-flight validation before Start | solved | 2026-12-10 | High | Start was enabled with empty rows, missing folders, identical or overlapping source/target. |
 | [SC-05](#sc-05) | No confirmation before a destructive (delete) run | solved | 2026-12-10 | High | `rclone sync` jobs started with one click; the only warning was a hover popover. |
 | [SC-06](#sc-06) | rclone cannot be stopped and survives closing the app | solved | 2026-12-10 | High | No Stop button; closing the window left rclone running in the background and main could throw on a destroyed window. |
+| [SC-07](#sc-07) | Progress bar and logs freeze during large files | solved | 2026-12-10 | High | With `-P` rclone printed stats without newlines, so nothing reached the UI until a file finished. |
 
 ---
 
@@ -278,3 +279,70 @@ Start the batch only from `onConfirm`. Also make the label on the button reflect
 - Close during a sync, answer "Keep running": the window stayed and rclone kept running. Close again, answer "Stop and quit": the app quit and no rclone process was left; the destination did not grow after the quit.
 - The system dialog itself was replaced by a stub returning the answer, so its look was not seen. Windows was not tested (there the process is terminated, not asked to stop).
 - Unit tests 44 pass, typecheck and build pass.
+
+---
+
+<a id="sc-07"></a>
+### SC-07 - Progress bar and logs freeze during large files
+
+**Status:** solved (2026-12-10) | **Severity:** High | **Where (frozen dir):** `electron/src/tools/generateRcloneParams.ts:41, 86`, `electron/src/tools/driveCompression.ts:26, 96-112`, `electron/src/tools/LogBufferer.ts:29, 46-48`
+
+**Problem.** Reproduced with the bundled rclone 1.73.0, one 40 MiB file throttled to 8 MiB/s. Raw stdout chunks with the current flags (`-v -P --stats=1s --stats-one-line`):
+
+```
+1070 OUT "8.027 MiB / 40 MiB, 20%, 0 B/s, ETA -"
+2070 OUT "16.027 MiB / 40 MiB, 40%, 8.027 MiB/s, ETA 2s"
+3070 OUT "24.027 MiB / 40 MiB, 60%, 8.014 MiB/s, ETA 1s"
+4075 OUT "32.027 MiB / 40 MiB, 80%, 8.007 MiB/s, ETA 0s"
+5070 OUT "\n2026/12/09 17:45:47 INFO  : big.bin: Copied (new)\n40 MiB / 40 MiB, 100%, ..."
+```
+
+With `-P` and no terminal, rclone writes each stats update **without a trailing newline**; a newline only arrives when a file completes. Three things then go wrong:
+
+1. `handleData` splits on newlines and keeps the unterminated tail in `stdoutRemainder`, so during one big file nothing is emitted: no progress, no log. A 50 GB video shows "SYNCING: 0%" for its whole duration and the app looks hung.
+2. When the newline finally arrives the "line" is several stats glued together (`...20%, 0 B/s, ETA -16.027 MiB / 40 MiB, 40%...`). The regex is anchored with `^` and takes the **first** percentage, which is the oldest value.
+3. `LogBufferer.flush` calls the progress callback only when at least 3 lines were buffered in the 100 ms window, and only for the last 3. Flushes with 1-2 lines are never parsed. `collect()` also returns early when no `log` callback is given, so progress depends on logging being enabled.
+
+Net effect: progress works only by accident when many small files produce a steady stream of log lines.
+
+**Fix.** Same capture without `-P`:
+
+```
+1032 ERR "2026/12/09 17:45:57 INFO  :     8.027 MiB / 40 MiB, 20%, 0 B/s, ETA -\n"
+2032 ERR "2026/12/09 17:45:58 INFO  :    16.027 MiB / 40 MiB, 40%, 8.027 MiB/s, ETA 2s\n"
+```
+
+One complete line per second, on stderr.
+
+1. `generateRcloneParams.ts`: remove `"-P"` from the flags tuple type (line 41) and the value (line 86). Update the four expectations in `generateRcloneParams.test.ts` (lines 39, 56, 69, 87).
+2. `driveCompression.ts:26`: un-anchor the regex so it matches the stats inside a log line:
+   ```ts
+   const match = line.match(/ \/ [^,]+, (\d+)%,/);
+   ```
+   (`0 B / 0 B, -, ...` has no percentage and correctly does not match.)
+3. Parse every line, not "last 3 if at least 3": in `LogBufferer.flush` call `lastLinesCallback(this.buffer)` whenever the buffer is non-empty, and in `collect()` move the `if (!this.log) return;` so lines are still buffered for the callback. Simpler alternative: call `processOneLog(line)` directly in `handleData` and drop `setLastLinesCallback`.
+4. Optional: do not forward the once-per-second stats lines to the log (they are already shown as the progress bar), otherwise a one-hour job adds 3600 lines (see SC-08).
+5. Known limitation to leave as is: the percentage can drop while rclone is still discovering files. `--check-first` would avoid that but delays the start on big trees, so I do not recommend it by default; mention the behaviour in the UI help text instead.
+6. Update the root helper `stream.ts:4` (same regex) or delete it (SC-14).
+7. Add a unit test for the parser with the real lines above (extract `parseProgressPercent(line): number | null`).
+
+**Verify.** Repeat the capture: copy one large file to another volume (same-volume APFS copies are instant clones and prove nothing) with `BWLIMIT=8M`; the bar must move every second.
+
+**What was done.** All in the frozen dir `electron/src/tools`, as the item requires.
+
+1. `generateRcloneParams.ts`: `-P` removed from the flags (type, value, comments), the four expectations in `generateRcloneParams.test.ts` updated.
+2. New `parseProgress.ts` with `parseProgressPercent(line)` and `isStatsLine(line)` + `parseProgress.test.ts` (5 tests, real lines of rclone 1.73.0). The regex is not anchored to the start of the line any more, but it is stricter than the one proposed above: both sizes have to be "number unit", so a file name containing `, 50%,` is not taken for stats.
+3. `driveCompression.ts`: every complete line is checked for progress directly in `handleData` (also when no `log` callback is given). `LogBufferer.setLastLinesCallback` ("last 3 lines, only when at least 3") is not used any more; `LogBufferer.ts` itself was not changed.
+4. Optional step 4 done: the once-per-second stats lines are not forwarded to the log (they are the progress bar). The lines about files, notices and errors are.
+5. Root `stream.ts`: the same regex.
+
+**Verification.**
+
+- Raw rclone, 24 MiB file, `--bwlimit 6M`, without `-P`: one complete line per second (25%, 50%, 75%, 100%).
+- New end to end scenario "progress: the bar moves during one large file" (`electron/e2e/harness.mjs`): in the real app the row showed 0%, 25%, 50%, 75% while one 24 MiB file was copied, the file is complete, the log has "big.bin: Copied" and no stats lines. With `-P` put back (in the compiled output only) the same scenario fails with only 0% seen.
+- `xx e2e`: 41 checks in 7 scenarios pass (the Stop scenario too, it depends on the progress). Unit tests 49 pass.
+
+**Notes.**
+
+- On one APFS volume rclone "clones" a file instantly (server-side copy) whatever the limit is, so there is nothing to see. The scenario sets `RCLONE_LOCAL_NO_CLONE=true` and `BWLIMIT=6M` for its run. In real use this means: a copy inside one volume shows 0% and then FINISHED, which is correct.
+- Not done (item 5 above, known limitation): the percentage can go down while rclone is still discovering files.

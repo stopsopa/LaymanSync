@@ -230,6 +230,41 @@ async function scenarios() {
     check(!fs.existsSync(path.join(dst, "extra.txt")), "Yes: extra file of the destination is deleted");
   });
 
+  await scenario("progress: the bar moves during one large file, stats are not in the log (SC-07)", async () => {
+    const one = mkdir("one-big");
+    fs.writeFileSync(path.join(one, "big.bin"), Buffer.alloc(24 * 1024 * 1024, 1));
+    const dst = mkdir("one-big-dst");
+    // read by electron/src/tools/generateRcloneParams.ts when rclone is started: 24 MiB take about 4 seconds
+    process.env.BWLIMIT = "6M";
+    // both directories are on one volume: on APFS rclone would "clone" the file in no time (server-side copy)
+    // whatever the limit is, and there would be no progress to see. Inherited by the rclone process.
+    process.env.RCLONE_LOCAL_NO_CLONE = "true";
+    try {
+      await openConfig([{ source: one, target: dst }]);
+      await click(START);
+      const percents = new Set();
+      await waitFor(
+        "finished",
+        async () => {
+          const label = (await labels())[0] || "";
+          const match = label.match(/^SYNCING: (\d+)%/);
+          if (match) percents.add(Number(match[1]));
+          return /^FINISHED/.test(label);
+        },
+        40000,
+      );
+      const between = [...percents].filter((p) => p > 0 && p < 100);
+      check(between.length >= 2, `progress was reported while the file was being copied (${[...percents].join("%, ")}%)`, [...percents]);
+      equal(fs.statSync(path.join(dst, "big.bin")).size, 24 * 1024 * 1024, "the file is copied completely");
+      const log = await js(`document.querySelector('.config-item-card pre').innerText`);
+      check(log.includes("big.bin: Copied"), "log has the line of the copied file", log);
+      check(!/ \/ 24 MiB, /.test(log), "log has no once-per-second stats lines", log);
+    } finally {
+      delete process.env.BWLIMIT;
+      delete process.env.RCLONE_LOCAL_NO_CLONE;
+    }
+  });
+
   // source of the two scenarios below: many small files, so the copy takes a few seconds
   const big = mkdir("big");
   for (let d = 0; d < 40; d++) {

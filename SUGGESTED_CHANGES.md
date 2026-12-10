@@ -16,13 +16,13 @@ Process layout: `electron/src/main/main.ts` (window + IPC), `electron/src/preloa
 
 - Items are listed **in the order I recommend addressing them**: data-loss and crash bugs first (small, isolated fixes), then safety of destructive runs, then correctness of progress/logs, then hardening, then cleanup and docs.
 - IDs (`SC-01` ...) are stable. Do not renumber when items are solved.
-- Items that are solved or put aside are moved (table row + full section) to [SUGGESTED_CHANGES_DONE.md](SUGGESTED_CHANGES_DONE.md). Moved so far: SC-01, SC-02, SC-03, SC-04, SC-05, SC-06.
+- Items that are solved or put aside are moved (table row + full section) to [SUGGESTED_CHANGES_DONE.md](SUGGESTED_CHANGES_DONE.md). Moved so far: SC-01, SC-02, SC-03, SC-04, SC-05, SC-06, SC-07.
 - "Frozen dir" means the fix touches `electron/src/tools`, which `PLAN.md` says must not be modified. Those items need your explicit go-ahead.
 - "Verified" column: **run** = reproduced by executing code, **read** = found by reading the code, not executed.
 
-Current baseline (updated 2026-12-10 after SC-01 .. SC-06):
+Current baseline (updated 2026-12-10 after SC-01 .. SC-07):
 
-- Unit tests: `/bin/bash ts.sh --test` -> 44 pass, 0 fail.
+- Unit tests: `/bin/bash ts.sh --test` -> 49 pass, 0 fail. End to end: `xx e2e` -> 41 checks in 7 scenarios.
 - Lint: `cd electron && npx eslint .` -> 43 errors, 1 warning (not run in CI; was 49 / 2 at analysis time).
 - Local `electron/node_modules` is stale (`clsx` is in `package-lock.json` but not installed) - run `/bin/bash electron/install.sh` before building.
 
@@ -30,7 +30,6 @@ Current baseline (updated 2026-12-10 after SC-01 .. SC-06):
 
 | # | ID | Title | Severity | Effort | Verified | Frozen dir | Short description |
 |---|----|-------|----------|--------|----------|------------|-------------------|
-| 7 | [SC-07](#sc-07) | Progress bar and logs freeze during large files | High | M | run | yes | With `-P` rclone prints stats without newlines, so nothing reaches the UI until a file finishes. |
 | 8 | [SC-08](#sc-08) | Logs grow without limit and slow the UI | Medium | S | read | no | Whole log array is copied on every chunk and rendered as one string; main keeps all logs too. |
 | 9 | [SC-09](#sc-09) | Errors are shown in developer language, no batch summary | Medium | M | read | no | Messages like `generateRcloneParams.ts error: ENOENT...`; only exit code 7 is translated; "Execute" shows a tick even when rows failed. |
 | 10 | [SC-10](#sc-10) | Config write failures are silent, new config is not created | Medium | S | read | no | A failed write looks like a UI that ignores clicks; "Create New" does not create the file and is forgotten on restart. |
@@ -49,54 +48,6 @@ Effort: S = under an hour, M = a few hours.
 ---
 
 ## Detailed descriptions
-
-<a id="sc-07"></a>
-### SC-07 - Progress bar and logs freeze during large files
-
-**Severity:** High | **Where (frozen dir):** `electron/src/tools/generateRcloneParams.ts:41, 86`, `electron/src/tools/driveCompression.ts:26, 96-112`, `electron/src/tools/LogBufferer.ts:29, 46-48`
-
-**Problem.** Reproduced with the bundled rclone 1.73.0, one 40 MiB file throttled to 8 MiB/s. Raw stdout chunks with the current flags (`-v -P --stats=1s --stats-one-line`):
-
-```
-1070 OUT "8.027 MiB / 40 MiB, 20%, 0 B/s, ETA -"
-2070 OUT "16.027 MiB / 40 MiB, 40%, 8.027 MiB/s, ETA 2s"
-3070 OUT "24.027 MiB / 40 MiB, 60%, 8.014 MiB/s, ETA 1s"
-4075 OUT "32.027 MiB / 40 MiB, 80%, 8.007 MiB/s, ETA 0s"
-5070 OUT "\n2026/12/09 17:45:47 INFO  : big.bin: Copied (new)\n40 MiB / 40 MiB, 100%, ..."
-```
-
-With `-P` and no terminal, rclone writes each stats update **without a trailing newline**; a newline only arrives when a file completes. Three things then go wrong:
-
-1. `handleData` splits on newlines and keeps the unterminated tail in `stdoutRemainder`, so during one big file nothing is emitted: no progress, no log. A 50 GB video shows "SYNCING: 0%" for its whole duration and the app looks hung.
-2. When the newline finally arrives the "line" is several stats glued together (`...20%, 0 B/s, ETA -16.027 MiB / 40 MiB, 40%...`). The regex is anchored with `^` and takes the **first** percentage, which is the oldest value.
-3. `LogBufferer.flush` calls the progress callback only when at least 3 lines were buffered in the 100 ms window, and only for the last 3. Flushes with 1-2 lines are never parsed. `collect()` also returns early when no `log` callback is given, so progress depends on logging being enabled.
-
-Net effect: progress works only by accident when many small files produce a steady stream of log lines.
-
-**Fix.** Same capture without `-P`:
-
-```
-1032 ERR "2026/12/09 17:45:57 INFO  :     8.027 MiB / 40 MiB, 20%, 0 B/s, ETA -\n"
-2032 ERR "2026/12/09 17:45:58 INFO  :    16.027 MiB / 40 MiB, 40%, 8.027 MiB/s, ETA 2s\n"
-```
-
-One complete line per second, on stderr.
-
-1. `generateRcloneParams.ts`: remove `"-P"` from the flags tuple type (line 41) and the value (line 86). Update the four expectations in `generateRcloneParams.test.ts` (lines 39, 56, 69, 87).
-2. `driveCompression.ts:26`: un-anchor the regex so it matches the stats inside a log line:
-   ```ts
-   const match = line.match(/ \/ [^,]+, (\d+)%,/);
-   ```
-   (`0 B / 0 B, -, ...` has no percentage and correctly does not match.)
-3. Parse every line, not "last 3 if at least 3": in `LogBufferer.flush` call `lastLinesCallback(this.buffer)` whenever the buffer is non-empty, and in `collect()` move the `if (!this.log) return;` so lines are still buffered for the callback. Simpler alternative: call `processOneLog(line)` directly in `handleData` and drop `setLastLinesCallback`.
-4. Optional: do not forward the once-per-second stats lines to the log (they are already shown as the progress bar), otherwise a one-hour job adds 3600 lines (see SC-08).
-5. Known limitation to leave as is: the percentage can drop while rclone is still discovering files. `--check-first` would avoid that but delays the start on big trees, so I do not recommend it by default; mention the behaviour in the UI help text instead.
-6. Update the root helper `stream.ts:4` (same regex) or delete it (SC-14).
-7. Add a unit test for the parser with the real lines above (extract `parseProgressPercent(line): number | null`).
-
-**Verify.** Repeat the capture: copy one large file to another volume (same-volume APFS copies are instant clones and prove nothing) with `BWLIMIT=8M`; the bar must move every second.
-
----
 
 <a id="sc-08"></a>
 ### SC-08 - Logs grow without limit and slow the UI
@@ -326,7 +277,7 @@ Related type-safety gap: the `window.electronAPI` interface is declared twice (`
 - ~~`moveItem(list, from, to)` (SC-01)~~ - done with SC-01 (`electron/src/renderer/tools/moveItem.test.ts`).
 - ~~`detectOverlap(source, target)` (SC-04)~~ - done with SC-04 (`electron/src/main/preflight.test.ts`).
 - `humanizeError(raw, ctx)` (SC-09).
-- `parseProgressPercent(line)` (SC-07) with the real rclone lines.
+- ~~`parseProgressPercent(line)` (SC-07)~~ - done with SC-07 (`electron/src/tools/parseProgress.test.ts`).
 
 Place them next to the code (`*.test.ts`); check that `tsconfig.app.json` / `tsconfig.main.json` exclude `**/*.test.ts` so they are not bundled.
 

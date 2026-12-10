@@ -1,7 +1,8 @@
 import * as readline from "node:readline";
 
 // 670.678 MiB / 708.002 MiB, 95%, 0 B/s, ETA - (xfr#21109/23551)
-const reg = /^\d*.\d* [^\s]+ \/ \d*.\d* [^\s]+, (\d+)%, \d+.*$/;
+// keep in sync with electron/src/tools/parseProgress.ts
+const reg = /(?:^|\s)[\d.]+ ?[A-Za-z]+ \/ [\d.]+ ?[A-Za-z]+, (\d+)%, /;
 
 let last: string | null = null;
 

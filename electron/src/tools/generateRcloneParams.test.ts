@@ -36,7 +36,7 @@ describe("generateRcloneParams", () => {
 
     assert.deepStrictEqual(result, [
       "copy",
-      ["-v", "-P", "--transfers", "4", "--fast-list", "--stats=1s", "--stats-one-line"],
+      ["-v", "--transfers", "4", "--fast-list", "--stats=1s", "--stats-one-line"],
       tmpSource,
       tmpDest,
     ]);
@@ -53,7 +53,7 @@ describe("generateRcloneParams", () => {
 
     assert.deepStrictEqual(result, [
       "sync",
-      ["-v", "-P", "--transfers", "4", "--fast-list", "--stats=1s", "--stats-one-line"],
+      ["-v", "--transfers", "4", "--fast-list", "--stats=1s", "--stats-one-line"],
       tmpSource,
       tmpDest,
     ]);
@@ -66,7 +66,7 @@ describe("generateRcloneParams", () => {
       target: tmpDest,
     });
 
-    assert.equal(args, `copy -v -P --transfers 4 --fast-list --stats=1s --stats-one-line '${tmpSource}' '${tmpDest}'`);
+    assert.equal(args, `copy -v --transfers 4 --fast-list --stats=1s --stats-one-line '${tmpSource}' '${tmpDest}'`);
   });
 
   it("should handle paths with special characters correctly in string version", () => {
@@ -84,7 +84,7 @@ describe("generateRcloneParams", () => {
 
     assert.equal(
       args,
-      `sync -v -P --transfers 4 --fast-list --stats=1s --stats-one-line '${spaceSource}' '${spaceDest}'`,
+      `sync -v --transfers 4 --fast-list --stats=1s --stats-one-line '${spaceSource}' '${spaceDest}'`,
     );
   });
 

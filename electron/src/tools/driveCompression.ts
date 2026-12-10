@@ -4,6 +4,7 @@ import { timeHumanReadable } from "./timeHumanReadable.js";
 import { determineBinaryAbsolutePath } from "./determineBinaryAbsolutePath.js";
 import { escapeFilePath } from "./escapeFilePath.js";
 import { LogBufferer } from "./LogBufferer.js";
+import { parseProgressPercent, isStatsLine } from "./parseProgress.js";
 
 import type { MainTypes, DriveCompressionOptions } from "./commonTypes.js";
 
@@ -20,11 +21,10 @@ export default async function driveCompression(options: DriveCompressionOptions)
    */
   let lastPercent = "";
   function processOneLog(line: string) {
-    // Parse progress from rclone aggregate stats line
-    // Example: 299.147 MiB / 662.034 MiB, 45%, 0 B/s, ETA - (xfr#8137/18149)
-    // We look for a line that starts with counts (e.g. "1.2 MiB / 10 MiB, 12%")
-    const match = line.match(/^\d*.\d* [^\s]+ \/ \d*.\d* [^\s]+, (\d+)%, \d+.*$/);
-    if (match && match[1]) {
+    // Parse progress from rclone aggregate stats line (see parseProgress.ts)
+    const percent = parseProgressPercent(line);
+    if (percent !== null) {
+      const match = [line, String(percent)];
       // Trigger progressEvent only if the percentage changed
       if (match[1] !== lastPercent) {
         lastPercent = match[1];
@@ -54,10 +54,6 @@ export default async function driveCompression(options: DriveCompressionOptions)
       }
     }
   }
-
-  logBufferer.setLastLinesCallback((lines) => {
-    lines.forEach((l) => processOneLog(l));
-  });
 
   let mainExec;
   let action, flags, sourcePath, destPath;
@@ -109,6 +105,13 @@ export default async function driveCompression(options: DriveCompressionOptions)
 
         for (const line of lines) {
           if (!line.trim()) continue;
+
+          // every line is checked for progress, also when no log callback was given
+          processOneLog(line);
+
+          // the stats line comes every second and is already shown as the progress bar:
+          // in the log it would be 3600 lines of noise per hour
+          if (isStatsLine(line)) continue;
 
           logBufferer.collect(line);
         }

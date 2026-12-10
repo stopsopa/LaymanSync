@@ -5,9 +5,9 @@ import { escapeFilePath } from "./escapeFilePath.js";
 /**
  * Logic for generating rclone parameters.
  *
- * rclone copy -v -P --- always safe - just adds files
+ * rclone copy -v --- always safe - just adds files
  * ||
- * rclone sync -v -P --- Mirror exactly (delete extras) - might be dangerous
+ * rclone sync -v --- Mirror exactly (delete extras) - might be dangerous
  * -v -P
  * --transfers 4
  * --fast-list
@@ -38,7 +38,7 @@ export type ResolveAction<T extends boolean> = T extends true ? "sync" : "copy";
  */
 export type RcloneParams<P extends Params = Params> = [
   ResolveAction<P["delete"]>,
-  ["-v", "-P", "--transfers", "4", "--fast-list", "--stats=1s", "--stats-one-line"],
+  ["-v", "--transfers", "4", "--fast-list", "--stats=1s", "--stats-one-line"],
   string, // resolved source
   string, // resolved target
 ];
@@ -81,9 +81,11 @@ export default function generateRcloneParams<P extends Params>(params: P): Rclon
   const finalSource = processPath("Source", source);
   const finalDestination = processPath("Destination", target);
 
+  // No -P on purpose: with it (and no terminal) the stats have no newline at the end, so during one
+  // big file nothing reaches the application. Without it: one complete stats line per second (parseProgress.ts)
   const result: RcloneParams<P> = [
     (isDelete ? "sync" : "copy") as ResolveAction<P["delete"]>,
-    ["-v", "-P", "--transfers", "4", "--fast-list", "--stats=1s", "--stats-one-line"],
+    ["-v", "--transfers", "4", "--fast-list", "--stats=1s", "--stats-one-line"],
     finalSource,
     finalDestination,
     // quote
