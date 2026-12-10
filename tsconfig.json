@@ -17,5 +17,5 @@
     "typeRoots": ["./electron/node_modules/@types"],
     "types": ["node"]
   },
-  "include": ["*.ts", ".github/**/*.ts", "electron/src/tools/**/*.ts"]
+  "include": ["*.ts", ".github/**/*.ts", "electron/src/tools/**/*.ts", "electron/src/main/preflight*.ts"]
 }

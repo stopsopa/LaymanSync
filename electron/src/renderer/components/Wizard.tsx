@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import "./Wizard.css";
 import ConfigComponent from "./ConfigComponent";
 import LogicComponent from "./LogicComponent";
@@ -8,6 +8,8 @@ import type { MainTypes, ProgressData, DriveCompressionOptions } from "../../too
 import driveCompressionMultiple from "../tools/driveCompressionMultiple";
 
 export type RowStatus = "waiting" | "running" | "done" | "error";
+
+export type RowPreflight = { problems: string[]; warnings: string[] };
 
 export type RowState = {
   progress: ProgressData | null;
@@ -29,23 +31,62 @@ function Wizard() {
   const [rowStates, setRowStates] = useState<Record<number, RowState>>({});
   const [dirExistence, setDirExistence] = useState<Record<number, { source: boolean; target: boolean }>>({});
 
-  const validateDirectories = useCallback(async () => {
-    const results: Record<number, { source: boolean; target: boolean }> = {};
-    const api = window.electronAPI as any;
-    for (let i = 0; i < config.length; i++) {
-      const item = config[i] as MainTypes;
-      results[i] = {
+  const [preflight, setPreflight] = useState<Record<number, RowPreflight>>({});
+  // false until the first answer for the current config arrives - Start stays blocked till then
+  const [preflightReady, setPreflightReady] = useState(false);
+  const validationRequest = useRef(0);
+
+  /**
+   * Existence icons + pre-flight checks (SC-04) of all entries.
+   * Returns true when no entry has a problem (= the batch can be started).
+   */
+  const validateDirectories = useCallback(async (): Promise<boolean> => {
+    const request = ++validationRequest.current;
+    const api = window.electronAPI;
+
+    const existence = await Promise.all(
+      config.map(async (item) => ({
         source: item.source ? await api.checkPathExists(item.source) : false,
         target: item.target ? await api.checkPathExists(item.target) : false,
-      };
-    }
-    setDirExistence(results);
+      })),
+    );
+    const checks = await api.preflight(config.map((o) => ({ source: o.source, target: o.target, delete: o.delete })));
+
+    const ok = checks.every((c) => c.problems.length === 0);
+
+    // a newer validation was started in the meantime (config edited again) - its answer wins
+    if (request !== validationRequest.current) return ok;
+
+    setDirExistence(Object.fromEntries(existence.map((e, i) => [i, e])));
+    setPreflight(Object.fromEntries(checks.map((c) => [c.index, { problems: c.problems, warnings: c.warnings }])));
+    setPreflightReady(true);
+
+    return ok;
   }, [config]);
 
   // Validate on mount and whenever config changes (this covers "Add New Entry" and editing)
   useEffect(() => {
     validateDirectories();
   }, [config, validateDirectories]);
+
+  // A drive connected (or a folder created) while the app was in the background:
+  // check again when the window gets the focus back, so a blocked Start unblocks by itself
+  useEffect(() => {
+    const onFocus = () => {
+      if (!isSyncing) validateDirectories();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [isSyncing, validateDirectories]);
+
+  const problemsCount = Object.values(preflight).filter((p) => p.problems.length > 0).length;
+
+  // SC-03: results of the previous run are keyed by position in the list. Once the list is edited
+  // (add / remove / reorder / change of an entry) they would show on the wrong entries - drop them.
+  const clearResults = useCallback(() => {
+    setRowStates({});
+    setIsFinished(false);
+  }, []);
 
   function selectLogicView() {
     if (configUsable) {
@@ -56,8 +97,9 @@ function Wizard() {
   const startSync = async () => {
     if (isSyncing || !configUsable) return;
 
-    // Validate directories before starting
-    await validateDirectories();
+    // Validate directories before starting - nothing is started when any entry has a problem
+    // (the problems are shown in the cards)
+    if (!(await validateDirectories())) return;
 
     setIsSyncing(true);
     setIsFinished(false);
@@ -177,6 +219,10 @@ function Wizard() {
               isSyncing={isSyncing}
               rowStates={rowStates}
               dirExistence={dirExistence}
+              preflight={preflight}
+              canStart={preflightReady && problemsCount === 0}
+              problemsCount={problemsCount}
+              onConfigMutated={clearResults}
               onStart={startSync}
               onReset={resetSync}
             />

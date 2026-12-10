@@ -8,6 +8,8 @@ Status: **solved** = implemented, **put aside** = deliberately not done (reason 
 |----|-------|--------|------|----------|-------------------|
 | [SC-01](#sc-01) | Folder dropped next to a dropzone corrupts the config | solved | 2026-12-09 | Critical | Dropping a folder on a card outside the dropzone deleted the first entry, wrote `null` into the config and crashed the UI on every start. |
 | [SC-02](#sc-02) | Config file content is never validated | solved | 2026-12-09 | Critical | Any `.json` that was not an array of entries crashed the app permanently and a foreign JSON file could be overwritten. |
+| [SC-03](#sc-03) | Row results stick to the wrong rows after editing | solved | 2026-12-10 | High | Results of a run were keyed by position; add, remove or reorder after a run showed them on the wrong entry. |
+| [SC-04](#sc-04) | No pre-flight validation before Start | solved | 2026-12-10 | High | Start was enabled with empty rows, missing folders, identical or overlapping source/target. |
 
 ---
 
@@ -126,3 +128,75 @@ Reproduced the array result in Node: `[1,2,3]` -> `[2,null,3]`.
 - Not run: the manual checks in the app (select `electron/package.json` and a file containing `[null]`: error shown, file untouched, restart opens on step 1).
 
 **Left open.** `ConfigFile.handleExistingFileChange` still ignores a non-`.json` file silently (no message). Write failures are still silent - that is SC-10.
+
+---
+
+<a id="sc-03"></a>
+### SC-03 - Row results stick to the wrong rows after editing
+
+**Status:** solved (2026-12-10) | **Severity:** High | **Where:** `electron/src/renderer/components/Wizard.tsx:26, 63-71, 120-124`, `electron/src/renderer/components/LogicComponent.tsx:26-56, 98`
+
+**Problem.** `rowStates` is `Record<number, RowState>` keyed by array index and is only cleared by the Reset button. After a run finishes the list is editable again. "Add New Entry" prepends at index 0, so every result shifts down by one: the new empty row shows "FINISHED" with someone else's log, and a red "ERROR OCCURRED" frame moves to a healthy entry. Remove and reorder do the same. `key={index}` in `LogicComponent.tsx:98` also makes per-card UI state (expanded logs, log height, open delete modal) follow the position instead of the entry.
+
+**Fix (small).** Clear results whenever the entry list changes after a run. In `Wizard.tsx` pass a callback `onConfigMutated={() => { setRowStates({}); setIsFinished(false); }}` to `LogicComponent`, and call it at the top of `handleAddItem`, `handleRemoveItem`, `handleMoveItem` and `handleUpdateItem`. This matches `PLAN.md` ("once user starts interacting with anything, reset all states").
+
+**Fix (better, optional).** Give each entry a stable runtime id (a `WeakMap<object, string>` does not survive the JSON round trip, so keep a parallel `ids: string[]` array in `LogicComponent` that is updated by the same add/remove/move operations) and use it as `key` and as the `rowStates` key.
+
+**Verify.** Run a batch, then press "Add New Entry": all rows return to "WAITING IN QUEUE", no log is shown on the new row.
+
+**What was done.** The small fix.
+
+- `Wizard.tsx`: new `clearResults()` (drops `rowStates` and the "finished" tick), passed to `LogicComponent` as `onConfigMutated`.
+- `LogicComponent.tsx`: every change of the list goes through one local `setConfig` wrapper which calls `onConfigMutated()` first, so add, remove, reorder and edit of an entry all clear the results of the previous run.
+
+**Verification.**
+
+- Run: typecheck (`tsc -b`, main, preload), `vite build`, unit tests 44 pass.
+- Not run: the manual check in the app (run a batch, press "Add New Entry": all rows back to "WAITING IN QUEUE").
+
+**Left open.** The "better" variant (stable id per entry) was not done: `key={index}` stays, so the per-card UI state (expanded logs, height of the log panel, open delete dialog) still follows the position after a reorder.
+
+---
+
+<a id="sc-04"></a>
+### SC-04 - No pre-flight validation before Start
+
+**Status:** solved (2026-12-10) | **Severity:** High | **Where:** `electron/src/renderer/components/Wizard.tsx:29-40, 53-59`, `electron/src/renderer/components/LogicComponent.tsx:191-203`, `electron/src/main/main.ts:247-271`
+
+**Problem.** `startSync` calls `validateDirectories()` but ignores the result. Start is enabled as soon as there is at least one entry, so the batch runs with:
+
+- empty source/target (fails later with "Source path has to be absolute: "),
+- folders that do not exist (the red cross is shown, but nothing stops the run),
+- source equal to target, or one inside the other (detected only **after** rclone fails with exit code 7, `main.ts:247`),
+- two entries writing to the same target where one has delete enabled (the later sync deletes what the earlier copy just wrote; `structure.json` test data does exactly this on purpose, but for a layman it is almost always a mistake).
+
+For a backup tool aimed at non-technical users, a run that half-fails is worse than a run that refuses to start with a clear reason.
+
+**Fix.**
+
+1. Add an IPC handler `sync:preflight` in `main.ts` that takes the entries and returns `Array<{ index: number; problems: string[]; warnings: string[] }>`. Move the overlap logic from `main.ts:248-255` into a pure function `detectOverlap(source, target): "same" | "source-in-target" | "target-in-source" | null` (use `fs.realpathSync` on existing paths first so symlinks and `/Volumes/X/../X` are compared correctly) and reuse it in both places.
+   - problems: empty source/target, source missing, target missing, not a directory, overlap.
+   - warnings: same target used by more than one entry when any of them has `delete: true`; source directory is empty while `delete: true` (classic "drive not mounted" wipe).
+2. Expose it in `preload.ts` and both typings (see SC-15 about the duplicated typing).
+3. In `Wizard.tsx` run preflight inside the existing `validateDirectories` effect and keep the result in state. Disable Start while any entry has problems; show the problem text in the card (next to the existence icon). Warnings go into the confirmation of SC-05.
+4. Keep the main-side checks at run time too (state can change between preflight and start).
+
+**Verify.** Entry with empty target: Start is disabled and the card says why. Source `/a/b`, target `/a`: blocked before rclone starts.
+
+**What was done.**
+
+1. New `electron/src/main/preflight.ts` (no electron import, unit tested): `detectOverlap()`, `overlapMessage()`, `preflight(entries)`. Existing paths are compared by `fs.realpathSync.native`, so symlinks are seen as the same folder.
+   - problems: source / destination not set, not absolute, does not exist, is a file, overlap (same, one inside the other).
+   - warnings: source is empty while delete is enabled; the same destination used by more entries when one of them deletes.
+   - A path with a colon which is not absolute is treated as rclone remote and not checked on disk (the same rule as the frozen tools). `C:\...` is absolute on Windows, so it is checked.
+2. `main.ts`: IPC `sync:preflight`. `sync:start` runs the same checks for its entry right before rclone and ends the row with "Not started: ..." when they fail. The code 7 translation reuses `detectOverlap`.
+3. `preload.ts` + both typings: `window.electronAPI.preflight(entries)`.
+4. `Wizard.tsx`: preflight runs with the existence checks (now `Promise.all`, stale answers are ignored by a request counter; this is SC-19 item 6). It also runs again when the window gets the focus back, so a drive connected in the meantime unblocks Start without pressing Reset. `startSync` does not start when the fresh check finds a problem.
+5. `LogicComponent.tsx`: Start is disabled while any entry has a problem, with a red line next to the buttons saying how many entries. `RowCRUDComponent.tsx`: problems (red) and warnings (orange) are listed in the card above the progress bar.
+
+**Verification.**
+
+- Run: `electron/src/main/preflight.test.ts`, 12 tests on real temporary directories (overlap both ways, `/a/b` vs `/a/bc`, symlink, missing, file, relative, empty source with delete, shared destination). `/bin/bash ts.sh --test` -> 44 pass, 0 fail. Typecheck, `vite build` pass; ESLint 43 errors (was 44), no new ones.
+- Not run: the manual checks in the app (entry with empty destination: Start disabled and the card says why; source `/a/b` with destination `/a`: blocked).
+
+**Left open.** Warnings are only shown in the cards. The confirmation before a run with delete, where they should be repeated, is SC-05.

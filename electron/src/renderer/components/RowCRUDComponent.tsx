@@ -3,7 +3,7 @@ import type { FC } from "react";
 import type { MainOptionalTypes } from "../../tools/commonTypes";
 import DropzoneDirectory from "./DropzoneDirectory";
 import ConfirmationModal from "./ConfirmationModal";
-import type { RowState } from "./Wizard";
+import type { RowState, RowPreflight } from "./Wizard";
 
 // Dedicated drag type for row reordering, so the card ignores every other kind of drag (files, folders, text)
 const ROW_DND_TYPE = "application/x-laymansync-row";
@@ -17,6 +17,7 @@ interface RowCRUDComponentProps {
   isSyncing: boolean;
   state?: RowState;
   dirExistence?: { source: boolean; target: boolean };
+  preflight?: RowPreflight;
 }
 
 const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
@@ -28,6 +29,7 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
   isSyncing,
   state,
   dirExistence,
+  preflight,
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
@@ -486,6 +488,22 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
           {popoverContent}
         </div>
       </div>
+
+      {/* PRE-FLIGHT: problems block Start, warnings do not */}
+      {preflight && (preflight.problems.length > 0 || preflight.warnings.length > 0) && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "2px", fontSize: "0.82rem", fontWeight: 600 }}>
+          {preflight.problems.map((text, i) => (
+            <div key={`p${i}`} role="alert" style={{ color: "#d13212", overflowWrap: "anywhere" }}>
+              ✕ {text}
+            </div>
+          ))}
+          {preflight.warnings.map((text, i) => (
+            <div key={`w${i}`} style={{ color: "#b35c00", overflowWrap: "anywhere" }}>
+              ⚠ {text}
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* FOURTH ROW: PROGRESS BAR & REMOVE */}
       <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>

@@ -1,5 +1,5 @@
 import { type FC } from "react";
-import type { RowState } from "./Wizard";
+import type { RowState, RowPreflight } from "./Wizard";
 import type { MainOptionalTypes } from "../../tools/commonTypes";
 import { moveItem } from "../tools/moveItem";
 
@@ -8,6 +8,12 @@ type LogicComponentProps = {
   isSyncing: boolean;
   rowStates: Record<number, RowState>;
   dirExistence: Record<number, { source: boolean; target: boolean }>;
+  // result of the pre-flight checks per entry (problems block Start)
+  preflight: Record<number, RowPreflight>;
+  canStart: boolean;
+  problemsCount: number;
+  // called before every change of the list of entries, results of the previous run are dropped then
+  onConfigMutated: () => void;
   onStart: () => void;
   onReset: () => void;
 };
@@ -20,10 +26,21 @@ const LogicComponent: FC<LogicComponentProps> = ({
   isSyncing,
   rowStates,
   dirExistence,
+  preflight,
+  canStart,
+  problemsCount,
+  onConfigMutated,
   onStart,
   onReset,
 }) => {
-  const { path, data, setConfig } = useConfigManager();
+  const { path, data, setConfig: writeConfig } = useConfigManager();
+
+  const startDisabled = isSyncing || data.length === 0 || !canStart;
+
+  const setConfig = (newData: MainOptionalTypes[]) => {
+    onConfigMutated();
+    return writeConfig(newData);
+  };
 
   const handleAddItem = () => {
     if (isSyncing) return;
@@ -104,6 +121,7 @@ const LogicComponent: FC<LogicComponentProps> = ({
               isSyncing={isSyncing}
               state={rowStates[index]}
               dirExistence={dirExistence[index]}
+              preflight={preflight[index]}
             />
           ))
         )}
@@ -121,6 +139,12 @@ const LogicComponent: FC<LogicComponentProps> = ({
           position: "relative",
         }}
       >
+        {!isSyncing && problemsCount > 0 && (
+          <div role="alert" style={{ marginRight: "auto", color: "#d13212", fontSize: "0.9rem", fontWeight: 600 }}>
+            {problemsCount === 1 ? "1 entry has" : `${problemsCount} entries have`} a problem (described in red in the
+            entry). Fix it to enable Start.
+          </div>
+        )}
         <div
           id="popover-reset"
           popover="manual"
@@ -191,12 +215,12 @@ const LogicComponent: FC<LogicComponentProps> = ({
           <button
             className="aws-button aws-button-primary"
             onClick={onStart}
-            disabled={isSyncing || data.length === 0}
+            disabled={startDisabled}
             style={{
               minWidth: "140px",
               padding: "10px 24px",
-              opacity: isSyncing || data.length === 0 ? 0.5 : 1,
-              cursor: isSyncing || data.length === 0 ? "not-allowed" : "pointer",
+              opacity: startDisabled ? 0.5 : 1,
+              cursor: startDisabled ? "not-allowed" : "pointer",
             }}
           >
             {isSyncing ? "Syncing..." : "Start Sync"}

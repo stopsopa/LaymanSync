@@ -16,22 +16,20 @@ Process layout: `electron/src/main/main.ts` (window + IPC), `electron/src/preloa
 
 - Items are listed **in the order I recommend addressing them**: data-loss and crash bugs first (small, isolated fixes), then safety of destructive runs, then correctness of progress/logs, then hardening, then cleanup and docs.
 - IDs (`SC-01` ...) are stable. Do not renumber when items are solved.
-- Items that are solved or put aside are moved (table row + full section) to [SUGGESTED_CHANGES_DONE.md](SUGGESTED_CHANGES_DONE.md). Moved so far: SC-01, SC-02.
+- Items that are solved or put aside are moved (table row + full section) to [SUGGESTED_CHANGES_DONE.md](SUGGESTED_CHANGES_DONE.md). Moved so far: SC-01, SC-02, SC-03, SC-04.
 - "Frozen dir" means the fix touches `electron/src/tools`, which `PLAN.md` says must not be modified. Those items need your explicit go-ahead.
 - "Verified" column: **run** = reproduced by executing code, **read** = found by reading the code, not executed.
 
-Current baseline (updated 2026-12-09 after SC-01 and SC-02):
+Current baseline (updated 2026-12-10 after SC-01 .. SC-04):
 
-- Unit tests: `/bin/bash ts.sh --test` -> 32 pass, 0 fail.
-- Lint: `cd electron && npx eslint .` -> 44 errors, 1 warning (not run in CI; was 49 / 2 at analysis time).
+- Unit tests: `/bin/bash ts.sh --test` -> 44 pass, 0 fail.
+- Lint: `cd electron && npx eslint .` -> 43 errors, 1 warning (not run in CI; was 49 / 2 at analysis time).
 - Local `electron/node_modules` is stale (`clsx` is in `package-lock.json` but not installed) - run `/bin/bash electron/install.sh` before building.
 
 ## Table of contents (recommended order)
 
 | # | ID | Title | Severity | Effort | Verified | Frozen dir | Short description |
 |---|----|-------|----------|--------|----------|------------|-------------------|
-| 3 | [SC-03](#sc-03) | Row results stick to the wrong rows after editing | High | S | read | no | Progress/log/error state is keyed by index; add, remove or reorder after a run shows results on the wrong entry. |
-| 4 | [SC-04](#sc-04) | No pre-flight validation before Start | High | M | read | no | Start is enabled with empty rows, missing folders, identical or overlapping source/target. |
 | 5 | [SC-05](#sc-05) | No confirmation before a destructive (delete) run | High | S | read | no | `rclone sync` jobs start with one click; the only warning is a hover popover. |
 | 6 | [SC-06](#sc-06) | rclone cannot be stopped and survives closing the app | High | M | read | yes | No Stop button; closing the window leaves rclone running in the background and main can throw on a destroyed window. |
 | 7 | [SC-07](#sc-07) | Progress bar and logs freeze during large files | High | M | run | yes | With `-P` rclone prints stats without newlines, so nothing reaches the UI until a file finishes. |
@@ -53,48 +51,6 @@ Effort: S = under an hour, M = a few hours.
 ---
 
 ## Detailed descriptions
-
-<a id="sc-03"></a>
-### SC-03 - Row results stick to the wrong rows after editing
-
-**Severity:** High | **Where:** `electron/src/renderer/components/Wizard.tsx:26, 63-71, 120-124`, `electron/src/renderer/components/LogicComponent.tsx:26-56, 98`
-
-**Problem.** `rowStates` is `Record<number, RowState>` keyed by array index and is only cleared by the Reset button. After a run finishes the list is editable again. "Add New Entry" prepends at index 0, so every result shifts down by one: the new empty row shows "FINISHED" with someone else's log, and a red "ERROR OCCURRED" frame moves to a healthy entry. Remove and reorder do the same. `key={index}` in `LogicComponent.tsx:98` also makes per-card UI state (expanded logs, log height, open delete modal) follow the position instead of the entry.
-
-**Fix (small).** Clear results whenever the entry list changes after a run. In `Wizard.tsx` pass a callback `onConfigMutated={() => { setRowStates({}); setIsFinished(false); }}` to `LogicComponent`, and call it at the top of `handleAddItem`, `handleRemoveItem`, `handleMoveItem` and `handleUpdateItem`. This matches `PLAN.md` ("once user starts interacting with anything, reset all states").
-
-**Fix (better, optional).** Give each entry a stable runtime id (a `WeakMap<object, string>` does not survive the JSON round trip, so keep a parallel `ids: string[]` array in `LogicComponent` that is updated by the same add/remove/move operations) and use it as `key` and as the `rowStates` key.
-
-**Verify.** Run a batch, then press "Add New Entry": all rows return to "WAITING IN QUEUE", no log is shown on the new row.
-
----
-
-<a id="sc-04"></a>
-### SC-04 - No pre-flight validation before Start
-
-**Severity:** High | **Where:** `electron/src/renderer/components/Wizard.tsx:29-40, 53-59`, `electron/src/renderer/components/LogicComponent.tsx:191-203`, `electron/src/main/main.ts:247-271`
-
-**Problem.** `startSync` calls `validateDirectories()` but ignores the result. Start is enabled as soon as there is at least one entry, so the batch runs with:
-
-- empty source/target (fails later with "Source path has to be absolute: "),
-- folders that do not exist (the red cross is shown, but nothing stops the run),
-- source equal to target, or one inside the other (detected only **after** rclone fails with exit code 7, `main.ts:247`),
-- two entries writing to the same target where one has delete enabled (the later sync deletes what the earlier copy just wrote; `structure.json` test data does exactly this on purpose, but for a layman it is almost always a mistake).
-
-For a backup tool aimed at non-technical users, a run that half-fails is worse than a run that refuses to start with a clear reason.
-
-**Fix.**
-
-1. Add an IPC handler `sync:preflight` in `main.ts` that takes the entries and returns `Array<{ index: number; problems: string[]; warnings: string[] }>`. Move the overlap logic from `main.ts:248-255` into a pure function `detectOverlap(source, target): "same" | "source-in-target" | "target-in-source" | null` (use `fs.realpathSync` on existing paths first so symlinks and `/Volumes/X/../X` are compared correctly) and reuse it in both places.
-   - problems: empty source/target, source missing, target missing, not a directory, overlap.
-   - warnings: same target used by more than one entry when any of them has `delete: true`; source directory is empty while `delete: true` (classic "drive not mounted" wipe).
-2. Expose it in `preload.ts` and both typings (see SC-15 about the duplicated typing).
-3. In `Wizard.tsx` run preflight inside the existing `validateDirectories` effect and keep the result in state. Disable Start while any entry has problems; show the problem text in the card (next to the existence icon). Warnings go into the confirmation of SC-05.
-4. Keep the main-side checks at run time too (state can change between preflight and start).
-
-**Verify.** Entry with empty target: Start is disabled and the card says why. Source `/a/b`, target `/a`: blocked before rclone starts.
-
----
 
 <a id="sc-05"></a>
 ### SC-05 - No confirmation before a destructive (delete) run
@@ -413,7 +369,7 @@ Related type-safety gap: the `window.electronAPI` interface is declared twice (`
 
 - ~~`validateConfig(raw)` (SC-02)~~ - done with SC-02 (`electron/src/renderer/tools/validateConfig.test.ts`).
 - ~~`moveItem(list, from, to)` (SC-01)~~ - done with SC-01 (`electron/src/renderer/tools/moveItem.test.ts`).
-- `detectOverlap(source, target)` (SC-04): same, nested both ways, siblings with a common prefix (`/a/b` vs `/a/bc` must not be an overlap).
+- ~~`detectOverlap(source, target)` (SC-04)~~ - done with SC-04 (`electron/src/main/preflight.test.ts`).
 - `humanizeError(raw, ctx)` (SC-09).
 - `parseProgressPercent(line)` (SC-07) with the real rclone lines.
 
@@ -462,6 +418,6 @@ Place them next to the code (`*.test.ts`); check that `tsconfig.app.json` / `tsc
 3. **Dropzone duplication** - `DropzoneDirectory.tsx` and `DropzoneFile.tsx` are 95% identical; every instance also adds three `window` listeners. Extract a shared `useGlobalDragging()` hook (one listener set, shared state).
 4. **No single-instance lock** - two app instances can run two batches over the same folders. Add `app.requestSingleInstanceLock()` and focus the existing window on `second-instance`.
 5. **`file:exists` naming** - `main.ts:122` returns true only for directories; rename the channel and API to `directoryExists`.
-6. **Sequential existence checks** - `Wizard.tsx:32-38` awaits two IPC calls per entry in a loop on every config change; use `Promise.all`, and ignore stale results (compare a request counter) so a slow answer cannot overwrite a newer one.
+6. ~~**Sequential existence checks**~~ - done with SC-04 (`Promise.all` + request counter in `Wizard.tsx`).
 7. **Tools CLI entry (frozen dir)** - `tools/driveCompressionMultiple.ts:26` logs `process.argv` on import, line 39-44 swallows JSON parse errors and continues with an empty list, line 69 prefixes errors with the wrong file name. The file is compiled into the app by `tsconfig.main.json` although only the renderer copy is used.
 8. **`accentColor`/inline styles** - `RowCRUDComponent.tsx` is 700 lines, mostly inline style objects recreated on every render. Moving them to `RowCRUDComponent.css` (the project convention per `PLAN.md`: raw CSS files) would halve the file. Do this last; it is pure refactoring.

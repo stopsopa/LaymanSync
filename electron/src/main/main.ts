@@ -5,6 +5,7 @@ import { fileURLToPath } from "url";
 import { exec } from "child_process";
 import { promisify } from "util";
 import { determineBinaryAbsolutePath } from "../tools/determineBinaryAbsolutePath.js";
+import { preflight, detectOverlap, overlapMessage, type PreflightEntry } from "./preflight.js";
 
 const execAsync = promisify(exec);
 const __filename = fileURLToPath(import.meta.url);
@@ -190,6 +191,11 @@ ipcMain.on("file:write-json-sync", (event, { filePath, data }: { filePath: strin
   }
 });
 
+// Checks of all entries before Start: empty / missing folders, overlap, risky combinations with delete
+ipcMain.handle("sync:preflight", (_event, entries: PreflightEntry[]) => {
+  return preflight(Array.isArray(entries) ? entries : []);
+});
+
 // Start sync/copy operation
 ipcMain.on(
   "sync:start",
@@ -198,6 +204,13 @@ ipcMain.on(
     const index = options.index;
 
     try {
+      // The same checks the renderer did before Start, repeated here:
+      // state of the disk can change between the check and the moment this entry is reached (earlier entries can run for hours)
+      const [check] = preflight([{ source: options.source, target: options.target, delete: options.deleteMode }]);
+      if (check.problems.length > 0) {
+        throw new Error(`Not started:\n${check.problems.join("\n")}`);
+      }
+
       const { default: driveCompression } = await import("../tools/driveCompression.js");
 
       // Throttle progress updates to prevent UI freezing
@@ -258,20 +271,7 @@ ipcMain.on(
         const absSource = path.resolve(options.source);
         const absDest = path.resolve(options.target);
 
-        const relativeToDest = path.relative(absDest, absSource);
-        const sourceInsideDest = !relativeToDest.startsWith("..") && !path.isAbsolute(relativeToDest);
-
-        const relativeToSource = path.relative(absSource, absDest);
-        const destInsideSource = !relativeToSource.startsWith("..") && !path.isAbsolute(relativeToSource);
-
-        let overlapReason = "";
-        if (absSource === absDest) {
-          overlapReason = "Source and destination are exactly the same directory.";
-        } else if (sourceInsideDest) {
-          overlapReason = "Source directory is INSIDE the destination directory.";
-        } else if (destInsideSource) {
-          overlapReason = "Destination directory is INSIDE the source directory.";
-        }
+        const overlapReason = overlapMessage(detectOverlap(absSource, absDest));
 
         if (overlapReason) {
           errorMessage = `Sync Failed: Path Overlap Detected\n\n${overlapReason}\n\nThis is a fatal error in rclone (Code 7) because it would cause an infinite recursive copying loop.\n\nSource: ${absSource}\nDestination: ${absDest}`;
