@@ -7,10 +7,15 @@ import './gcp-css.css';
 import './components/popover/popover.css';
 import 'interestfor';
 import './components/popover/popover.js';
+// toasts (popover-react-toast skill): errors which have no place of their own in the window
+import './components/popover/toast.css';
+import { ToasterContextProvider } from './components/popover/ToasterContextProvider.tsx';
 import App from './App';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ToasterContextProvider position="top-right" timeout={6000} theme="light" maxToasts={4}>
+      <App />
+    </ToasterContextProvider>
   </StrictMode>,
 );

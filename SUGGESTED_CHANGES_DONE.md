@@ -14,6 +14,9 @@ Status: **solved** = implemented, **put aside** = deliberately not done (reason 
 | [SC-06](#sc-06) | rclone cannot be stopped and survives closing the app | solved | 2026-12-10 | High | No Stop button; closing the window left rclone running in the background and main could throw on a destroyed window. |
 | [SC-07](#sc-07) | Progress bar and logs freeze during large files | solved | 2026-12-10 | High | With `-P` rclone printed stats without newlines, so nothing reached the UI until a file finished. |
 | [SC-08](#sc-08) | Logs grow without limit and slow the UI | solved | 2026-12-10 | Medium | Whole log array was copied on every chunk and rendered as one string; main kept all logs too. |
+| [SC-09](#sc-09) | Errors are shown in developer language, no batch summary | solved | 2026-12-10 | Medium | Messages like `generateRcloneParams.ts error: ENOENT...`; "Execute" showed a tick even when rows failed. |
+| [SC-10](#sc-10) | Config write failures are silent, new config is not created | solved | 2026-12-10 | Medium | A failed write looked like a UI that ignores clicks; "Create New" did not create the file. |
+| [SC-11](#sc-11) | Windows paths skip validation | solved | 2026-12-10 | Medium | `C:\...` contains a colon and was treated as an rclone remote, so no checks ran on Windows. |
 
 ---
 
@@ -408,3 +411,116 @@ Result: memory per entry is bounded (2000 lines), a chunk of the log causes no R
 **Open question (option 5).** The lines before the last 2000 are gone, also for an entry which failed. If the complete log should be kept: write it to a file per run from main as a stream and add "Open full log". Not done because it needs a decision where the files live and when they are removed.
 
 **Left open from the list above.** `LogBufferer` (frozen dir) still joins up to 100 ms of output into one chunk; harmless now, the store splits it again.
+
+---
+
+<a id="sc-09"></a>
+### SC-09 - Errors are shown in developer language, no batch summary
+
+**Status:** solved (2026-12-10) | **Severity:** Medium | **Where:** `electron/src/main/main.ts:234-285`, `electron/src/renderer/components/RowCRUDComponent.tsx:151-157, 632-634`, `electron/src/renderer/components/Wizard.tsx:114-117, 149-156`
+
+**Problem.**
+
+- Validation errors reach the user verbatim, e.g. `generateRcloneParams.ts error: ENOENT: no such file or directory, stat '/Volumes/Backup/x'`.
+- Only rclone exit code 7 is translated. Other documented codes (1 syntax/usage, 2 uncategorised, 3 directory not found, 4 file not found, 5 temporary error - retry may help, 6 less serious errors such as some files not transferred, 8 transfer limit) show as "Process exited with code N".
+- The card shows "ERROR OCCURRED"; the reason is only inside the log panel.
+- After the batch, step 2 gets a tick (`isFinished`) regardless of failures and there is no "3 of 5 succeeded" summary. The user must scroll through all cards.
+
+**Fix.**
+
+1. Add `electron/src/main/humanizeError.ts` with a pure `humanizeError(raw: string, ctx: { source: string; target: string }): string`:
+   - `/ENOENT.*stat '(.+)'/` -> "Folder not found: <path>. Is the drive connected?"
+   - `/has to be absolute/` -> "Source or destination is not set."
+   - `/exists but is not a directory/` -> "<path> is a file, not a folder."
+   - exit code table above -> one sentence each; keep the existing code 7 overlap text.
+   - always append the raw message on a new line ("Details: ...") so nothing is hidden.
+   Use it in the `catch` of `sync:start`.
+2. In `RowCRUDComponent` show the first line of `state.error` under the progress bar in red when status is `error`.
+3. In `Wizard.tsx` compute a summary after `driveCompressionMultiple` resolves and show it above the list ("Finished: 4 succeeded, 1 failed" with green/red styling). Show the tick on step 2 only when all rows are `done`; use a warning mark otherwise.
+
+**Verify.** Entry pointing at an unplugged drive: the card reads "Folder not found ... Is the drive connected?" and the summary reports one failure.
+
+**What was done.**
+
+1. New `electron/src/main/humanizeError.ts` (pure) + `humanizeError.test.ts` (5 tests). First line = what happened in plain words, second line = `Details: <original message>`, nothing is hidden.
+   - folder not found (`ENOENT ... stat '<path>'`), source / destination not set, a file where a folder is expected, no permission (`EACCES` / `EPERM`, not in the proposal above)
+   - rclone exit codes 1 .. 10, one sentence each. Code 7 names the overlap when there is one (moved here from `main.ts`).
+   - "Not started: ..." (pre-flight in main) and "Stopped by user" are left as they are, unknown messages too.
+2. `main.ts`: the `catch` of `sync:start` uses it. "Not started: ..." is one line now (before: the reason was on the second line).
+3. `RowCRUDComponent.tsx`: the first line of the error is shown in red under the progress bar of a failed entry. Details and the recent log lines stay in the log panel.
+4. `Wizard.tsx` / `LogicComponent.tsx` / `Wizard.css`: after a batch a summary above the list: "Finished: 4 succeeded, 1 failed" (green / red / orange, with "stopped" and "not started" when Stop was used). Step 2 gets the tick only when every entry succeeded, otherwise a red "!".
+
+**Verification.**
+
+- Unit tests of `humanizeError` pass.
+- End to end, new scenario "errors: reason in the card, summary of the batch, no tick on step 2": the destination of the second entry is removed while the first one copies. Result in the real app: first entry FINISHED, second ERROR OCCURRED with "Not started: Destination folder does not exist: ..." in the card, "Finished: 1 succeeded, 1 failed" above the list, "!" on step 2.
+- Not seen in the real app: the texts for the rclone exit codes (only unit tested, no run produced such an exit).
+
+---
+
+<a id="sc-10"></a>
+### SC-10 - Config write failures are silent, new config is not created
+
+**Status:** solved (2026-12-10) | **Severity:** Medium | **Where:** `electron/src/renderer/tools/ConfigManager.ts:21-27, 88-97`, `electron/src/renderer/components/LogicComponent.tsx:26-56`, `electron/src/renderer/components/ConfigFile.tsx:18-31`, `electron/src/main/main.ts:173-181`
+
+**Problem.**
+
+- `setConfig` returns `false` when `writeJsonSync` fails (read-only location, removed drive, permission). No caller checks it, and `notify()` is skipped, so the UI simply ignores the click with no message.
+- "Create New Configuration" only stores the chosen path; no file is written until the first entry is added. `initPersistentState` restores the last path only when the file can be read, so a freshly created, still empty config is forgotten after restart.
+- If the user picks an existing file in the save dialog and confirms the OS "Replace?" prompt, the file is not replaced; its old content is loaded.
+- `fs.writeFileSync` straight onto the config is not atomic; a crash mid-write leaves a truncated file, which then hits SC-02.
+
+**Fix.**
+
+1. `main.ts` `file:write-json-sync`: write to `filePath + ".tmp"` then `fs.renameSync` over the target; return `{ ok: boolean, error?: string }`.
+2. `ConfigManager.set`: surface the error (`lastError` + `notify()`); `LogicComponent` shows a red banner "Could not save config: <reason>".
+3. `ConfigFile.handleCreateNew`: after the dialog returns, write `[]` to the path immediately (this also makes "Replace" behave as the OS dialog promised), then `onChange(path)`.
+
+**Verify.** `chmod a-w` the config, press "Add New Entry": banner appears. Create a new config, restart without adding entries: the app reopens that config.
+
+**What was done.** On request without automated tests, and the errors are shown as toasts (`popover-react-toast` skill), not as the banner proposed above.
+
+1. `main.ts` `file:write-json-sync`: writes `<file>.tmp` and renames it over the target, returns `{ ok, error }` (typings in `preload.ts` and `vite-env.d.ts`). A read-only file is still refused: rename alone would have replaced it, so the write permission of the existing file is checked first.
+2. `ConfigManager.ts`: `onError(listener)`. Reported: the config could not be saved, a change refused because the file on the disk is not a valid config any more, the last config path could not be remembered.
+3. New `components/ConfigToasts.tsx` (mounted in `App.tsx`) shows those messages as a red toast, top right, 12 seconds. One toast updated in place, so ten clicks are not ten toasts.
+4. `ConfigManager.create(path)` + `ConfigFile.tsx`: "Create New Configuration" writes `[]` to the chosen file at once, then selects it. So the file exists before the first entry, the app finds it after a restart, and an existing file the user agreed to replace is really replaced.
+5. Also a toast for a selected / dropped file which is not `.json` (was ignored silently, left open in SC-02).
+6. Toast files copied unchanged from the skill to `components/popover/`: `toast.js`, `toast.d.ts`, `toast.css`, `ToasterContextProvider.tsx`. The provider wraps the app in `main.tsx`.
+
+**Verification.** One manual-style run in the real app (script, temporary folders, not kept as a test):
+
+- Config file `chmod 444`, "Add New Entry": toast "Could not save the config file ...: EACCES: permission denied", the file unchanged, no `.tmp` left, no entry added in the list.
+- "Create New Configuration": the file is created with `[]`, shown as the active configuration and stored as the last path.
+- Not run: a write failing in the middle (full disk), and the look of the toast was not reviewed by eye.
+
+---
+
+<a id="sc-11"></a>
+### SC-11 - Windows paths skip validation
+
+**Status:** solved (2026-12-10) | **Severity:** Medium | **Where (frozen dir):** `electron/src/tools/generateRcloneParams.ts:46-50`
+
+**Problem.** `processPath` returns early for anything containing `:` ("assume it's a remote"). Every Windows path (`C:\Users\...`) contains a colon, so on Windows none of the checks run: not absolute, does not exist, is a file. The run still works for valid paths because rclone understands drive letters, but invalid ones fail later with a raw rclone message, and the behaviour differs from macOS. The UI offers no way to enter a remote at all (paths come from the OS folder picker or drag & drop), so the remote branch is only reachable by hand-editing the JSON.
+
+**Fix.**
+
+```ts
+const isWindowsDrivePath = (p: string) => /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith("\\\\");
+if (p.includes(":") && !isWindowsDrivePath(p)) return p; // rclone remote
+```
+
+Add tests for `C:\\dir`, `c:/dir`, `\\\\server\\share\\dir` and `remote:bucket/path`. Because `path.isAbsolute` is platform dependent, call `path.win32.isAbsolute` for the drive-letter case so the test passes on the Linux CI runner; skip the `fs.statSync` part of those tests when `process.platform !== "win32"`.
+
+Decide separately whether remotes should be supported in this app at all. If not, the simplest rule is "local absolute paths only" and the remote branch can go.
+
+**Verify.** New unit tests pass on CI; on Windows a non-existing `C:\nope` gives the same "folder not found" error as on macOS.
+
+**What was done.** Frozen dir.
+
+- `generateRcloneParams.ts`: exported `isWindowsDrivePath(p)` (`C:\\dir`, `c:/dir`, `\\\\server\\share`). Such a path is no longer taken for an rclone remote, so "absolute", "exists" and "is a directory" are checked for it. The absolute check uses `path.win32.isAbsolute` for these paths, so it gives the same answer on every system.
+- `generateRcloneParams.test.ts`: two tests (drive paths and UNC which do not exist throw ENOENT; `remote:bucket/path` is returned unchanged).
+- `main/preflight.ts` uses the same function, so the checks before Start agree with the tools.
+
+**Verification.** Unit tests pass on macOS. **Not run on Windows**: there is no Windows machine in the tests, the behaviour there is derived from the code.
+
+**Left open.** Whether rclone remotes should be supported at all (the UI can't enter one) was not decided, the remote branch is still there.

@@ -307,6 +307,35 @@ async function scenarios() {
   const bigDst1 = mkdir("big-dst-1");
   const bigDst2 = mkdir("big-dst-2");
 
+  await scenario("errors: reason in the card, summary of the batch, no tick on step 2 (SC-09)", async () => {
+    const okDst = mkdir("errors-ok-dst");
+    const gone = mkdir("errors-gone");
+    await openConfig([{ source: big, target: okDst }, { source: src, target: gone }]);
+    await click(START);
+    await waitFor("first entry is copying", async () => /^SYNCING/.test((await labels())[0] || ""));
+    // the destination of the second entry disappears while the first one runs (a drive which was unplugged)
+    fs.rmSync(gone, { recursive: true });
+    await waitFor("batch ended", async () => /^(ERROR|FINISHED)/.test((await labels())[1] || ""), 90000);
+    equal(
+      (await labels()).map((label) => label.replace(/ \(.*$/, "")),
+      ["FINISHED", "ERROR OCCURRED"],
+      "first entry finished, second failed",
+    );
+    const text = await bodyText();
+    check(
+      text.includes(`Not started: Destination folder does not exist: ${gone}`),
+      "the reason is shown in the card, in plain words",
+      text.slice(0, 1500),
+    );
+    check(text.includes("Finished: 1 succeeded, 1 failed"), "summary of the batch above the list");
+    equal(
+      await js(`document.querySelectorAll('.wizard-step')[1].querySelector('.wizard-dot').textContent`),
+      "!",
+      "step 2 shows '!' instead of the tick",
+    );
+    equal(countFiles(okDst), BIG, "the entry before the failed one was copied completely");
+  });
+
   await scenario("stop: Stop kills rclone, the rest of the batch is skipped (SC-06)", async () => {
     await openConfig([{ source: big, target: bigDst1 }, { source: big, target: bigDst2 }]);
     await click(START);

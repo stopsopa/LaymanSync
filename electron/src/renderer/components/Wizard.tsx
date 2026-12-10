@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import "./Wizard.css";
 import ConfigComponent from "./ConfigComponent";
 import LogicComponent from "./LogicComponent";
@@ -14,6 +14,9 @@ export type RowStatus = "waiting" | "running" | "done" | "error" | "stopped" | "
 
 // the same text main.ts sends in sync:end for a job killed by the Stop button
 const STOPPED_BY_USER = "Stopped by user";
+
+// result of the last batch, shown above the list of entries
+export type BatchSummary = { done: number; failed: number; stopped: number; skipped: number };
 
 export type RowPreflight = { problems: string[]; warnings: string[] };
 
@@ -215,6 +218,14 @@ function Wizard() {
     }
   };
 
+  // SC-09: "4 succeeded, 1 failed" after the batch, the tick on step 2 only when everything succeeded
+  const summary = useMemo((): BatchSummary | null => {
+    if (!isFinished) return null;
+    const count = (status: RowStatus) => Object.values(rowStates).filter((row) => row.status === status).length;
+    return { done: count("done"), failed: count("error"), stopped: count("stopped"), skipped: count("skipped") };
+  }, [isFinished, rowStates]);
+  const allSucceeded = !!summary && summary.failed + summary.stopped + summary.skipped === 0;
+
   const resetSync = () => {
     logStore.clear();
     setRowStates({});
@@ -245,14 +256,15 @@ function Wizard() {
 
         <div
           className={clsx("wizard-step", {
-            completed: isFinished,
+            completed: isFinished && allSucceeded,
+            problem: isFinished && !allSucceeded,
             disabled: !configUsable || isSyncing,
             active: !configWizzardStep,
           })}
           onClick={() => !isSyncing && selectLogicView()}
           style={{ cursor: isSyncing || !configUsable ? "not-allowed" : "pointer" }}
         >
-          <div className="wizard-dot">{isFinished ? "✓" : "2"}</div>
+          <div className="wizard-dot">{isFinished ? (allSucceeded ? "✓" : "!") : "2"}</div>
           <span className="wizard-label">Execute</span>
         </div>
       </div>
@@ -280,6 +292,7 @@ function Wizard() {
               onStart={requestStart}
               onStop={stopSync}
               isStopping={isStopping}
+              summary={summary}
               onReset={resetSync}
             />
           )}

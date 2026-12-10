@@ -1,5 +1,5 @@
 import { type FC } from "react";
-import type { RowState, RowPreflight } from "./Wizard";
+import type { RowState, RowPreflight, BatchSummary } from "./Wizard";
 import type { MainOptionalTypes } from "../../tools/commonTypes";
 import { moveItem } from "../tools/moveItem";
 
@@ -18,6 +18,8 @@ type LogicComponentProps = {
   // kills the running rclone, entries after it are not started
   onStop: () => void;
   isStopping: boolean;
+  // result of the last batch, null while there is none
+  summary: BatchSummary | null;
   onReset: () => void;
 };
 
@@ -38,6 +40,7 @@ const LogicComponent: FC<LogicComponentProps> = ({
   onStart,
   onStop,
   isStopping,
+  summary,
   onReset,
 }) => {
   const { path, data, setConfig: writeConfig } = useConfigManager();
@@ -103,6 +106,19 @@ const LogicComponent: FC<LogicComponentProps> = ({
           </button>
         </div>
       </div>
+
+      {summary && (
+        <div
+          role="status"
+          className={`batch-summary ${summary.failed > 0 ? "failed" : summary.stopped + summary.skipped > 0 ? "stopped" : "ok"}`}
+        >
+          <strong>Finished:</strong> {summary.done} succeeded
+          {summary.failed > 0 && <>, {summary.failed} failed</>}
+          {summary.stopped > 0 && <>, {summary.stopped} stopped</>}
+          {summary.skipped > 0 && <>, {summary.skipped} not started</>}
+          {summary.failed > 0 && <>. The reason is in red in each failed entry.</>}
+        </div>
+      )}
 
       <div className="config-list-container" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
         {data.length === 0 ? (

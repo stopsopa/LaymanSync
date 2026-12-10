@@ -5,7 +5,8 @@ import { fileURLToPath } from "url";
 import { exec } from "child_process";
 import { promisify } from "util";
 import { determineBinaryAbsolutePath } from "../tools/determineBinaryAbsolutePath.js";
-import { preflight, detectOverlap, overlapMessage, type PreflightEntry } from "./preflight.js";
+import { preflight, type PreflightEntry } from "./preflight.js";
+import { humanizeError } from "./humanizeError.js";
 
 const execAsync = promisify(exec);
 const __filename = fileURLToPath(import.meta.url);
@@ -201,12 +202,24 @@ ipcMain.on("file:read-json-sync", (event, filePath: string) => {
 
 // Synchronous JSON file writing
 ipcMain.on("file:write-json-sync", (event, { filePath, data }: { filePath: string; data: any }) => {
+  // Returns { ok, error } so the renderer can tell the user why the config was not saved.
+  // Written to a temporary file first and renamed over the target: a crash in the middle of the write
+  // leaves the previous content, never half of a file.
+  const tmp = `${filePath}.tmp`;
   try {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf-8");
-    event.returnValue = true;
+    // rename replaces also a read-only file (it needs only a writable directory): respect the protection of the file
+    if (fs.existsSync(filePath)) fs.accessSync(filePath, fs.constants.W_OK);
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf-8");
+    fs.renameSync(tmp, filePath);
+    event.returnValue = { ok: true, error: null };
   } catch (error) {
     console.error("Error writing JSON sync:", error);
-    event.returnValue = false;
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // nothing to clean
+    }
+    event.returnValue = { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 });
 
@@ -260,7 +273,8 @@ ipcMain.on(
       // state of the disk can change between the check and the moment this entry is reached (earlier entries can run for hours)
       const [check] = preflight([{ source: options.source, target: options.target, delete: options.deleteMode }]);
       if (check.problems.length > 0) {
-        throw new Error(`Not started:\n${check.problems.join("\n")}`);
+        // one line: the card of the entry shows the first line of the error
+        throw new Error(`Not started: ${check.problems.join(" ")}`);
       }
 
       const { default: driveCompression } = await import("../tools/driveCompression.js");
@@ -331,19 +345,8 @@ ipcMain.on(
         return;
       }
 
-      // Translation for Rclone exit code 7 (Fatal Error)
-      if (errorMessage.includes("exited with code 7")) {
-        const absSource = path.resolve(options.source);
-        const absDest = path.resolve(options.target);
-
-        const overlapReason = overlapMessage(detectOverlap(absSource, absDest));
-
-        if (overlapReason) {
-          errorMessage = `Sync Failed: Path Overlap Detected\n\n${overlapReason}\n\nThis is a fatal error in rclone (Code 7) because it would cause an infinite recursive copying loop.\n\nSource: ${absSource}\nDestination: ${absDest}`;
-        } else {
-          errorMessage = `Sync Failed: Fatal Rclone Error (Code 7)\n\nThis usually indicates a fatal system error or an issue with the paths provided.`;
-        }
-      }
+      // In the language of the user, the original message stays as "Details: ..." (humanizeError.ts)
+      errorMessage = humanizeError(errorMessage, { source: options.source, target: options.target });
 
       // Append log context for better debugging
       if (recentLogs.length > 0) {

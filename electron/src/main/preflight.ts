@@ -1,5 +1,6 @@
 import path from "path";
 import fs from "fs";
+import { isWindowsDrivePath } from "../tools/generateRcloneParams.js";
 
 /**
  * Checks done before any rclone process is started (SC-04).
@@ -52,8 +53,9 @@ export function overlapMessage(overlap: Overlap): string | null {
   }
 }
 
-// The frozen tools treat "name:path" as rclone remote and do not check it. C:\dir is absolute on Windows, so it is checked.
-const isRemote = (p: string) => p.includes(":") && !path.isAbsolute(p);
+// The tools treat "name:path" as rclone remote and do not check it. C:\dir is a local path, on every system.
+const isRemote = (p: string) => p.includes(":") && !isWindowsDrivePath(p) && !path.isAbsolute(p);
+const isAbsolute = (p: string) => path.isAbsolute(p) || isWindowsDrivePath(p);
 
 // Symlinks, /Volumes/X/../X and (on case-insensitive disks) different letter case resolved to one spelling
 function realPath(p: string): string {
@@ -69,7 +71,7 @@ type Checked = { real: string | null; problems: string[] };
 function checkDirectory(label: "Source" | "Destination", p: string | undefined): Checked {
   if (!p) return { real: null, problems: [`${label} folder is not set.`] };
   if (isRemote(p)) return { real: null, problems: [] };
-  if (!path.isAbsolute(p)) return { real: null, problems: [`${label} has to be an absolute path: ${p}`] };
+  if (!isAbsolute(p)) return { real: null, problems: [`${label} has to be an absolute path: ${p}`] };
 
   let stats: fs.Stats;
   try {

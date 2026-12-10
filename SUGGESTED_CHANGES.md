@@ -16,13 +16,13 @@ Process layout: `electron/src/main/main.ts` (window + IPC), `electron/src/preloa
 
 - Items are listed **in the order I recommend addressing them**: data-loss and crash bugs first (small, isolated fixes), then safety of destructive runs, then correctness of progress/logs, then hardening, then cleanup and docs.
 - IDs (`SC-01` ...) are stable. Do not renumber when items are solved.
-- Items that are solved or put aside are moved (table row + full section) to [SUGGESTED_CHANGES_DONE.md](SUGGESTED_CHANGES_DONE.md). Moved so far: SC-01, SC-02, SC-03, SC-04, SC-05, SC-06, SC-07, SC-08.
+- Items that are solved or put aside are moved (table row + full section) to [SUGGESTED_CHANGES_DONE.md](SUGGESTED_CHANGES_DONE.md). Moved so far: SC-01, SC-02, SC-03, SC-04, SC-05, SC-06, SC-07, SC-08, SC-09, SC-10, SC-11.
 - "Frozen dir" means the fix touches `electron/src/tools`, which `PLAN.md` says must not be modified. Those items need your explicit go-ahead.
 - "Verified" column: **run** = reproduced by executing code, **read** = found by reading the code, not executed.
 
-Current baseline (updated 2026-12-10 after SC-01 .. SC-08):
+Current baseline (updated 2026-12-10 after SC-01 .. SC-11):
 
-- Unit tests: `/bin/bash ts.sh --test` -> 55 pass, 0 fail. End to end: `xx e2e` -> 46 checks in 8 scenarios.
+- Unit tests: `/bin/bash ts.sh --test` -> 62 pass, 0 fail. End to end: `xx e2e` -> 51 checks in 9 scenarios.
 - Lint: `cd electron && npx eslint .` -> 43 errors, 1 warning (not run in CI; was 49 / 2 at analysis time).
 - Local `electron/node_modules` is stale (`clsx` is in `package-lock.json` but not installed) - run `/bin/bash electron/install.sh` before building.
 
@@ -30,9 +30,6 @@ Current baseline (updated 2026-12-10 after SC-01 .. SC-08):
 
 | # | ID | Title | Severity | Effort | Verified | Frozen dir | Short description |
 |---|----|-------|----------|--------|----------|------------|-------------------|
-| 9 | [SC-09](#sc-09) | Errors are shown in developer language, no batch summary | Medium | M | read | no | Messages like `generateRcloneParams.ts error: ENOENT...`; only exit code 7 is translated; "Execute" shows a tick even when rows failed. |
-| 10 | [SC-10](#sc-10) | Config write failures are silent, new config is not created | Medium | S | read | no | A failed write looks like a UI that ignores clicks; "Create New" does not create the file and is forgotten on restart. |
-| 11 | [SC-11](#sc-11) | Windows paths skip validation | Medium | S | read | yes | `C:\...` contains a colon and is treated as an rclone remote, so no checks run on Windows. |
 | 12 | [SC-12](#sc-12) | Unused remote script loaded from a CDN | Medium | S | read | no | `index.html` loads the Ace editor loader pointing at cdnjs; nothing uses it. |
 | 13 | [SC-13](#sc-13) | Electron security hardening | Medium | M | read | no | `webSecurity: false`, sandbox disabled, IPC that reads/writes any path, unchecked `openExternal`, `exec` with a string, no CSP. |
 | 14 | [SC-14](#sc-14) | Dead code and leftovers from WebMCompressor / single mode | Low | M | read | no | About 15 unused components, ffmpeg dependencies and types, `setup.json`, a 518 KB image, stray root files. |
@@ -47,78 +44,6 @@ Effort: S = under an hour, M = a few hours.
 ---
 
 ## Detailed descriptions
-
-<a id="sc-09"></a>
-### SC-09 - Errors are shown in developer language, no batch summary
-
-**Severity:** Medium | **Where:** `electron/src/main/main.ts:234-285`, `electron/src/renderer/components/RowCRUDComponent.tsx:151-157, 632-634`, `electron/src/renderer/components/Wizard.tsx:114-117, 149-156`
-
-**Problem.**
-
-- Validation errors reach the user verbatim, e.g. `generateRcloneParams.ts error: ENOENT: no such file or directory, stat '/Volumes/Backup/x'`.
-- Only rclone exit code 7 is translated. Other documented codes (1 syntax/usage, 2 uncategorised, 3 directory not found, 4 file not found, 5 temporary error - retry may help, 6 less serious errors such as some files not transferred, 8 transfer limit) show as "Process exited with code N".
-- The card shows "ERROR OCCURRED"; the reason is only inside the log panel.
-- After the batch, step 2 gets a tick (`isFinished`) regardless of failures and there is no "3 of 5 succeeded" summary. The user must scroll through all cards.
-
-**Fix.**
-
-1. Add `electron/src/main/humanizeError.ts` with a pure `humanizeError(raw: string, ctx: { source: string; target: string }): string`:
-   - `/ENOENT.*stat '(.+)'/` -> "Folder not found: <path>. Is the drive connected?"
-   - `/has to be absolute/` -> "Source or destination is not set."
-   - `/exists but is not a directory/` -> "<path> is a file, not a folder."
-   - exit code table above -> one sentence each; keep the existing code 7 overlap text.
-   - always append the raw message on a new line ("Details: ...") so nothing is hidden.
-   Use it in the `catch` of `sync:start`.
-2. In `RowCRUDComponent` show the first line of `state.error` under the progress bar in red when status is `error`.
-3. In `Wizard.tsx` compute a summary after `driveCompressionMultiple` resolves and show it above the list ("Finished: 4 succeeded, 1 failed" with green/red styling). Show the tick on step 2 only when all rows are `done`; use a warning mark otherwise.
-
-**Verify.** Entry pointing at an unplugged drive: the card reads "Folder not found ... Is the drive connected?" and the summary reports one failure.
-
----
-
-<a id="sc-10"></a>
-### SC-10 - Config write failures are silent, new config is not created
-
-**Severity:** Medium | **Where:** `electron/src/renderer/tools/ConfigManager.ts:21-27, 88-97`, `electron/src/renderer/components/LogicComponent.tsx:26-56`, `electron/src/renderer/components/ConfigFile.tsx:18-31`, `electron/src/main/main.ts:173-181`
-
-**Problem.**
-
-- `setConfig` returns `false` when `writeJsonSync` fails (read-only location, removed drive, permission). No caller checks it, and `notify()` is skipped, so the UI simply ignores the click with no message.
-- "Create New Configuration" only stores the chosen path; no file is written until the first entry is added. `initPersistentState` restores the last path only when the file can be read, so a freshly created, still empty config is forgotten after restart.
-- If the user picks an existing file in the save dialog and confirms the OS "Replace?" prompt, the file is not replaced; its old content is loaded.
-- `fs.writeFileSync` straight onto the config is not atomic; a crash mid-write leaves a truncated file, which then hits SC-02.
-
-**Fix.**
-
-1. `main.ts` `file:write-json-sync`: write to `filePath + ".tmp"` then `fs.renameSync` over the target; return `{ ok: boolean, error?: string }`.
-2. `ConfigManager.set`: surface the error (`lastError` + `notify()`); `LogicComponent` shows a red banner "Could not save config: <reason>".
-3. `ConfigFile.handleCreateNew`: after the dialog returns, write `[]` to the path immediately (this also makes "Replace" behave as the OS dialog promised), then `onChange(path)`.
-
-**Verify.** `chmod a-w` the config, press "Add New Entry": banner appears. Create a new config, restart without adding entries: the app reopens that config.
-
----
-
-<a id="sc-11"></a>
-### SC-11 - Windows paths skip validation
-
-**Severity:** Medium | **Where (frozen dir):** `electron/src/tools/generateRcloneParams.ts:46-50`
-
-**Problem.** `processPath` returns early for anything containing `:` ("assume it's a remote"). Every Windows path (`C:\Users\...`) contains a colon, so on Windows none of the checks run: not absolute, does not exist, is a file. The run still works for valid paths because rclone understands drive letters, but invalid ones fail later with a raw rclone message, and the behaviour differs from macOS. The UI offers no way to enter a remote at all (paths come from the OS folder picker or drag & drop), so the remote branch is only reachable by hand-editing the JSON.
-
-**Fix.**
-
-```ts
-const isWindowsDrivePath = (p: string) => /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith("\\\\");
-if (p.includes(":") && !isWindowsDrivePath(p)) return p; // rclone remote
-```
-
-Add tests for `C:\\dir`, `c:/dir`, `\\\\server\\share\\dir` and `remote:bucket/path`. Because `path.isAbsolute` is platform dependent, call `path.win32.isAbsolute` for the drive-letter case so the test passes on the Linux CI runner; skip the `fs.statSync` part of those tests when `process.platform !== "win32"`.
-
-Decide separately whether remotes should be supported in this app at all. If not, the simplest rule is "local absolute paths only" and the remote branch can go.
-
-**Verify.** New unit tests pass on CI; on Windows a non-existing `C:\nope` gives the same "folder not found" error as on macOS.
-
----
 
 <a id="sc-12"></a>
 ### SC-12 - Unused remote script loaded from a CDN
@@ -252,7 +177,7 @@ Related type-safety gap: the `window.electronAPI` interface is declared twice (`
 - ~~`validateConfig(raw)` (SC-02)~~ - done with SC-02 (`electron/src/renderer/tools/validateConfig.test.ts`).
 - ~~`moveItem(list, from, to)` (SC-01)~~ - done with SC-01 (`electron/src/renderer/tools/moveItem.test.ts`).
 - ~~`detectOverlap(source, target)` (SC-04)~~ - done with SC-04 (`electron/src/main/preflight.test.ts`).
-- `humanizeError(raw, ctx)` (SC-09).
+- ~~`humanizeError(raw, ctx)` (SC-09)~~ - done with SC-09 (`electron/src/main/humanizeError.test.ts`).
 - ~~`parseProgressPercent(line)` (SC-07)~~ - done with SC-07 (`electron/src/tools/parseProgress.test.ts`).
 
 Place them next to the code (`*.test.ts`); check that `tsconfig.app.json` / `tsconfig.main.json` exclude `**/*.test.ts` so they are not bundled.

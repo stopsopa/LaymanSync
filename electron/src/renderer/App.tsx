@@ -1,6 +1,7 @@
 import "./App.css";
 import Footer from "./components/Footer";
 import NewComponent from "./components/NewComponent";
+import ConfigToasts from "./components/ConfigToasts";
 
 function App() {
   return (
@@ -12,6 +13,8 @@ function App() {
 
       {/* Footer */}
       <Footer />
+
+      <ConfigToasts />
     </div>
   );
 }

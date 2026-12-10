@@ -169,3 +169,32 @@
   color: #95a5a6;
   cursor: not-allowed;
 }
+
+/* step 2 after a batch in which not everything succeeded */
+.wizard-step.problem .wizard-dot {
+  background-color: var(--gcp-css-error);
+  border-color: var(--gcp-css-error);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+/* "Finished: 4 succeeded, 1 failed" above the list of entries (LogicComponent.tsx) */
+.batch-summary {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 4px;
+  border-left: 4px solid #188038;
+  background: #e6f4ea;
+  color: #202124;
+  font-size: 0.9rem;
+}
+
+.batch-summary.failed {
+  border-left-color: var(--gcp-css-error);
+  background: #fce8e6;
+}
+
+.batch-summary.stopped {
+  border-left-color: #b06000;
+  background: #fef7e0;
+}

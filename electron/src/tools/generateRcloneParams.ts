@@ -43,14 +43,18 @@ export type RcloneParams<P extends Params = Params> = [
   string, // resolved target
 ];
 
+/** C:\\dir, c:/dir, \\\\server\\share - a local path of Windows, not an rclone remote ("name:path") */
+export const isWindowsDrivePath = (p: string): boolean => /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith("\\\\");
+
 const processPath = (name: string, p: string): string => {
-  // If it contains a colon, assume it's a remote path and return as is
-  if (p.includes(":")) {
+  // If it contains a colon, assume it's a remote path and return as is.
+  // Not for C:\\... - every path of Windows has a colon and would skip all the checks below.
+  if (p.includes(":") && !isWindowsDrivePath(p)) {
     return p;
   }
 
-  // It has to be absolute
-  if (!path.isAbsolute(p)) {
+  // It has to be absolute (path.win32: so a drive path is recognised on every system, also in tests on Linux)
+  if (!(isWindowsDrivePath(p) ? path.win32.isAbsolute(p) : path.isAbsolute(p))) {
     throw new Error(`generateRcloneParams.ts error: ${name} path has to be absolute: ${p}`);
   }
 

@@ -488,6 +488,13 @@ const RowCRUDComponent: FC<RowCRUDComponentProps> = ({
         </button>
       </div>
 
+      {/* what went wrong, in one line. The rest (details, recent log lines) is in the log below */}
+      {state?.status === "error" && state.error && (
+        <div role="alert" style={{ color: "#d93025", fontSize: "0.85rem", fontWeight: 600, overflowWrap: "anywhere" }}>
+          {state.error.split("\n")[0]}
+        </div>
+      )}
+
       {/* FIFTH ROW: LOG TOGGLE */}
       <div style={{ display: "flex", justifyContent: "flex-start", marginTop: "2px" }}>
         <button

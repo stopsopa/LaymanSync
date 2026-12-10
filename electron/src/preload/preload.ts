@@ -76,7 +76,7 @@ declare global {
       openExternal: (url: string) => void;
       getUserDataPath: () => Promise<string>;
       readJsonSync: (filePath: string) => { exists: boolean; data: unknown; error: string | null };
-      writeJsonSync: (filePath: string, data: any) => boolean;
+      writeJsonSync: (filePath: string, data: any) => { ok: boolean; error: string | null };
       openDirectory: () => Promise<string | null>;
       openFile: (filters?: Electron.FileFilter[]) => Promise<string | null>;
       saveFile: (options?: Electron.SaveDialogOptions) => Promise<string | null>;

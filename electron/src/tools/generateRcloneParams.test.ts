@@ -148,4 +148,20 @@ describe("generateRcloneParams", () => {
     });
     assert.strictEqual(result2[3], remotePath);
   });
+
+  it("windows drive paths are validated like any local path, not skipped as a remote (SC-11)", () => {
+    for (const source of ["C:\\nope\\dir", "c:/nope/dir", "\\\\server\\share\\dir"]) {
+      assert.throws(
+        () => generateRcloneParams({ delete: false, source, target: tmpDest }),
+        /generateRcloneParams\.ts error: ENOENT/,
+        source,
+      );
+    }
+    assert.throws(() => generateRcloneParams({ delete: false, source: tmpSource, target: "D:\\nope" }), /ENOENT/);
+  });
+
+  it("rclone remote is returned as it is, without checks", () => {
+    const [, , source] = generateRcloneParams({ delete: false, source: "remote:bucket/path", target: tmpDest });
+    assert.equal(source, "remote:bucket/path");
+  });
 });

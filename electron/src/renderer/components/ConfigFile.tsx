@@ -1,6 +1,8 @@
 import type { FC } from "react";
 import DropzoneFile from "./DropzoneFile";
 import "./ConfigFile.css";
+import { configManager } from "../tools/ConfigManager";
+import { useToaster } from "./popover/ToasterContextProvider.tsx";
 
 interface ConfigFileProps {
   value: string | null;
@@ -10,9 +12,13 @@ interface ConfigFileProps {
 }
 
 const ConfigFile: FC<ConfigFileProps> = ({ value, error, onChange, onNext }) => {
+  const { show } = useToaster();
+
   const handleExistingFileChange = (path: string) => {
     if (path.toLowerCase().endsWith(".json")) {
       onChange(path);
+    } else {
+      show({ key: "config-error", message: `Not a .json file: ${path}`, intent: "warning" });
     }
   };
 
@@ -24,10 +30,12 @@ const ConfigFile: FC<ConfigFileProps> = ({ value, error, onChange, onNext }) => 
         filters: [{ name: "JSON", extensions: ["json"] }],
       });
       if (path) {
-        onChange(path);
+        // writes the empty config at once and selects it. A failure is shown as a toast (ConfigToasts.tsx)
+        configManager.create(path);
       }
     } catch (err) {
       console.error("Error creating new config file:", err);
+      show({ key: "config-error", message: `Could not create the config file: ${String(err)}`, intent: "danger" });
     }
   };
 

@@ -6,6 +6,23 @@ class ConfigManager {
   private path: string | null = null;
   private listeners: Set<() => void> = new Set();
   private persistentStatePath: string | null = null;
+  private errorListeners: Set<(message: string) => void> = new Set();
+
+  /**
+   * Called with a message for the user every time something could not be saved (SC-10).
+   * ConfigToasts.tsx shows it as a toast.
+   */
+  onError = (listener: (message: string) => void): (() => void) => {
+    this.errorListeners.add(listener);
+    return () => {
+      this.errorListeners.delete(listener);
+    };
+  };
+
+  private reportError(message: string): void {
+    console.error(message);
+    this.errorListeners.forEach((listener) => listener(message));
+  }
 
   constructor(path: string | null = null) {
     this.path = path;
@@ -68,8 +85,27 @@ class ConfigManager {
     this.notify();
 
     if (this.persistentStatePath) {
-      window.electronAPI.writeJsonSync(this.persistentStatePath, { lastPath: path });
+      const saved = window.electronAPI.writeJsonSync(this.persistentStatePath, { lastPath: path });
+      if (!saved.ok) {
+        this.reportError(`The config file could not be remembered for the next start: ${saved.error}`);
+      }
     }
+  }
+
+  /**
+   * "Create New Configuration": the file is written at once (empty list of entries), so it exists
+   * before the first entry is added and the app finds it again after a restart. An existing file
+   * the user agreed to replace in the dialog of the system is replaced.
+   * @returns false when the file could not be written (the user is told why)
+   */
+  create(path: string): boolean {
+    const saved = window.electronAPI.writeJsonSync(path, []);
+    if (!saved.ok) {
+      this.reportError(`Could not create the config file ${path}: ${saved.error}`);
+      return false;
+    }
+    this.setPath(path);
+    return true;
   }
 
   /**
@@ -127,17 +163,21 @@ class ConfigManager {
    */
   set(data: MainOptionalTypes[]): boolean {
     if (!this.path) return false;
-    if (!this.load().ok) {
+    const current = this.load();
+    if (!current.ok) {
       // let the UI pick up the (possibly new) invalid state
       this.notify();
+      this.reportError(`Change was not saved, the config file is not valid any more: ${current.reason}`);
       return false;
     }
     if (!validateConfig(data).ok) return false;
-    const success = window.electronAPI.writeJsonSync(this.path, data);
-    if (success) {
+    const saved = window.electronAPI.writeJsonSync(this.path, data);
+    if (saved.ok) {
       this.notify();
+    } else {
+      this.reportError(`Could not save the config file ${this.path}: ${saved.error}`);
     }
-    return success;
+    return saved.ok;
   }
 }
 
